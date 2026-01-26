@@ -275,27 +275,28 @@ def _register_routes(app: Flask) -> None:
         start_cleanup_scheduler()
     
     def update_task_progress(task_id: str, progress: int, total_pages: int,
-                             message: str, status: str = 'running') -> None:
+                             message: str, status: str = 'running', 
+                             current_page: Optional[int] = None) -> None:
         """Update task progress in thread-safe manner."""
         with _tasks_lock:
             if task_id in _tasks:
                 # Prevent updating status of completed/errored/stopped tasks
                 current_status = _tasks[task_id].get('status', 'unknown')
-                if current_status in ['completed', 'error', 'stopped'] and status == 'running':
-                    # Don't allow reverting to running if already completed/errored/stopped
+                if current_status in ['completed', 'error', 'stopped'] and status not in ['completed', 'error', 'stopped']:
+                    # Don't allow reverting from final state
                     pass
                 else:
                     _tasks[task_id]['progress'] = progress
                     if total_pages > 0:
                         _tasks[task_id]['total_pages'] = total_pages
+                    
+                    if current_page is not None:
+                        _tasks[task_id]['current_page'] = current_page
+                    
                     _tasks[task_id]['message'] = message
                     
-                    if status and status != 'running':
+                    if status:
                         _tasks[task_id]['status'] = status
-                    elif status == 'running':
-                        # Only update to 'running' if not already in final state
-                        if current_status not in ['completed', 'error', 'stopped']:
-                            _tasks[task_id]['status'] = status
                     
                     if status in ['completed', 'error', 'stopped']:
                         _tasks[task_id]['end_time'] = datetime.now().isoformat()
@@ -307,7 +308,8 @@ def _register_routes(app: Flask) -> None:
     
     def run_ocr_background_wrapper(pdf_path: str, task_id: str, 
                                    model_id: Optional[str] = None,
-                                   selected_provider: Optional[str] = None) -> None:
+                                   selected_provider: Optional[str] = None,
+                                   use_parallel: Optional[bool] = None) -> None:
         """Wrapper for running OCR in background thread."""
         from ocr_pdf import run_ocr
         
@@ -341,7 +343,8 @@ def _register_routes(app: Flask) -> None:
                 selected_provider=provider_name,
                 base_url=provider_config.base_url,
                 api_key=provider_config.api_key,
-                timeout=timeout_int
+                timeout=timeout_int,
+                use_parallel=use_parallel
             )
         except Exception as e:
             print(f"Background thread error: {e}")
@@ -361,16 +364,16 @@ def _register_routes(app: Flask) -> None:
         
         # Check for file part
         if 'file' not in request.files:
-            raise InvalidFileError("No file part in request")
+            raise FileUploadError("No file part in request")
         
         file = request.files['file']
-        
-        if file.filename == '':
-            raise InvalidFileError("No file selected")
         
         # Get allowed extensions from config
         config = get_app_config()
         allowed_extensions = config.flask.allowed_extensions
+        
+        if file.filename == '' or file.filename is None:
+            raise FileUploadError("No file selected")
         
         if not allowed_file(file.filename, allowed_extensions):
             raise InvalidFileError(
@@ -506,13 +509,14 @@ def _register_routes(app: Flask) -> None:
         logger.info(f"Starting OCR processing", extra={
             'task_id': task_id,
             'provider': selected_provider,
-            'model': model_id
+            'model': model_id,
+            'use_parallel': config_update.get('use_parallel', config.ocr.parallel_processing)
         })
         
         # Start background processing
         thread = threading.Thread(
             target=run_ocr_background_wrapper,
-            args=(task['file_path'], task_id, model_id, selected_provider)
+            args=(task['file_path'], task_id, model_id, selected_provider, config_update.get('use_parallel'))
         )
         thread.start()
         
@@ -529,10 +533,6 @@ def _register_routes(app: Flask) -> None:
             task = _tasks.get(task_id)
             if not task:
                 raise TaskNotFoundError(task_id)
-            
-            # Calculate current page for UI
-            if task['total_pages'] > 0:
-                task['current_page'] = int((task['progress'] / 100) * task['total_pages'])
             
             return jsonify(task)
     
@@ -702,6 +702,10 @@ def _register_routes(app: Flask) -> None:
             if 'selected_provider' in config_data:
                 config.selected_provider = config_data['selected_provider']
             
+            # Update parallel processing
+            if 'parallel_processing' in config_data:
+                config.ocr.parallel_processing = bool(config_data['parallel_processing'])
+            
             # Update provider configurations
             provider_keys = ['lmstudio', 'ollama', 'gemini', 'cerebras']
             
@@ -747,6 +751,8 @@ def _register_routes(app: Flask) -> None:
         base_url = request.args.get('base_url')
         api_key = request.args.get('api_key')
         
+        print(f"[DEBUG] list_models called - provider: {provider_name}, has_api_key: {bool(api_key)}")
+        
         # Use config values if not provided
         provider_config = config.get_provider_config(provider_name)
         if provider_config:
@@ -754,6 +760,8 @@ def _register_routes(app: Flask) -> None:
                 base_url = provider_config.base_url
             if not api_key:
                 api_key = provider_config.api_key
+        
+        print(f"[DEBUG] Using api_key: {repr(api_key)}")
         
         # Get provider and models
         try:
@@ -766,9 +774,11 @@ def _register_routes(app: Flask) -> None:
             provider = get_provider(provider_name, config=pc)
             
             if not provider.initialize():
+                print(f"[DEBUG] Provider initialization failed")
                 return jsonify([])
             
             model_ids = provider.get_available_models()
+            print(f"[DEBUG] Got {len(model_ids)} models: {model_ids}")
             
             # Filter to vision models
             vision_models = []
@@ -784,10 +794,10 @@ def _register_routes(app: Flask) -> None:
             return jsonify(vision_models)
             
         except ValueError as e:
-            print(f"Error getting models for provider '{provider_name}': {e}")
+            print(f"[DEBUG] Error getting models for provider '{provider_name}': {e}")
             return jsonify([])
         except Exception as e:
-            print(f"Error getting models: {e}")
+            print(f"[DEBUG] Exception getting models: {e}")
             return jsonify([])
 
 
@@ -804,6 +814,7 @@ def _config_to_dict(config: AppConfig) -> Dict[str, Any]:
     result = {
         'env': config.env,
         'selected_provider': config.selected_provider,
+        'parallel_processing': config.ocr.parallel_processing,
         'timeout': str(config.providers[config.selected_provider].timeout),
         'qwen_vl_model': config.providers.get('lmstudio', ProviderConfig()).model
     }
@@ -835,7 +846,7 @@ if __name__ == '__main__':
     config = get_config()
     app.run(
         debug=config.debug_mode,
-        port=5001,
+        port=5000,
         threaded=config.flask.threaded
     )
 

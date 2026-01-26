@@ -1,7 +1,8 @@
 {
     "env": "development",
-    "selected_provider": "ollama",
-    "timeout": "600",
+    "selected_provider": "lmstudio",
+    "timeout": "300",
+    "parallel_processing": false,
     "qwen_vl_model": "qwen/qwen3-vl-8b",
     "ollama_model": "qwen3-vl:235b-cloud",
     "lmstudio_base_url": "http://localhost:1234/v1",
@@ -9,7 +10,7 @@
     "lmstudio_model": "qwen/qwen3-vl-8b",
     "lmstudio_timeout": "300",
     "ollama_base_url": "http://localhost:11434",
-    "ollama_api_key": "54a46e500edc4b79930774192b866f30.nSDxK2TpllIb3bfZ6SqWjEAS",
+    "ollama_api_key": "",
     "ollama_timeout": "600",
     "gemini_base_url": "https://generativelanguage.googleapis.com/v1beta",
     "gemini_api_key": "",
@@ -17,6 +18,6 @@
     "gemini_timeout": "300",
     "cerebras_base_url": "https://api.cerebras.ai/v1",
     "cerebras_api_key": "",
-    "cerebras_model": "llama-3.3-70b",
+    "cerebras_model": "llama3.2-11b-vision-preview",
     "cerebras_timeout": "300"
 }

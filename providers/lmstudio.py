@@ -95,10 +95,17 @@ class LMStudioProvider(OCRProvider):
             True if client created successfully
         """
         try:
+            # Ensure timeout is an integer - CRITICAL FIX
+            timeout_value = self.config.timeout
+            if isinstance(timeout_value, str):
+                timeout_value = int(timeout_value)
+            elif not isinstance(timeout_value, int):
+                timeout_value = int(timeout_value)
+            
             self._client = OpenAI(
                 base_url=self.config.base_url,
                 api_key=self.config.api_key,
-                timeout=self.config.timeout
+                timeout=timeout_value
             )
             return self.health_check()
         except Exception as e:
@@ -138,13 +145,14 @@ class LMStudioProvider(OCRProvider):
             f"Page {page_number}:"
         )
     
-    def process_page(self, image_data: bytes, prompt: str = None) -> str:
+    def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
         Process a single page image and extract text.
         
         Args:
             image_data: Raw image bytes (PNG format)
             prompt: Optional custom prompt (uses default if None)
+            system_prompt: Optional system prompt override
             
         Returns:
             Extracted text content
@@ -164,24 +172,29 @@ class LMStudioProvider(OCRProvider):
         
         ocr_prompt = prompt or self._get_ocr_prompt(page_number)
         
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": ocr_prompt},
-                    {"type": "image_url", "image_url": {"url": img64}},
-                ],
-            }
-        ]
+        # Get system prompt - use override or config
+        effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
+
+        messages = []
+        if effective_system_prompt:
+            messages.append({"role": "system", "content": effective_system_prompt})
+            
+        messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": ocr_prompt},
+                {"type": "image_url", "image_url": {"url": img64}},
+            ],
+        })
         
         response = self._client.chat.completions.create(
             model=self.model,
             messages=messages
         )
         
-        text = response.choices[0].message.content
+        text = response.choices[0].message.content or ""
         return text
-    
+
     def get_available_models(self) -> List[str]:
         """
         Get list of available models from LM Studio.
@@ -218,7 +231,7 @@ class LMStudioProvider(OCRProvider):
         
         return False
     
-    def get_best_vision_model(self, fallback: str = None) -> str:
+    def get_best_vision_model(self, fallback: str | None = None) -> str:
         """
         Find the best available vision model.
         

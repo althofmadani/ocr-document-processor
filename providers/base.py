@@ -54,10 +54,11 @@ class OCRProvider(ABC):
     - health_check(): Verify provider connectivity
     """
     
+    # Note: Gemini SDK handles base URLs automatically
+    # No base_url needed for gemini - uses official SDK
     DEFAULT_BASE_URLS = {
         'lmstudio': 'http://localhost:1234/v1',
         'ollama': 'http://localhost:11434',
-        'gemini': 'https://generativelanguage.googleapis.com/v1beta',
         'cerebras': 'https://api.cerebras.ai/v1',
     }
     
@@ -133,7 +134,7 @@ class OCRProvider(ABC):
         pass
     
     @abstractmethod
-    def process_page(self, image_data: bytes, prompt: str = None, system_prompt: str = None) -> str:
+    def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
         Process a single page image and extract text.
         
@@ -151,7 +152,7 @@ class OCRProvider(ABC):
         self,
         page_images: List[bytes],
         progress_callback=None,
-        prompt: str = None
+        prompt: str | None = None
     ) -> OCRResponse:
         """
         Process multiple page images.
@@ -241,6 +242,24 @@ class OCRProvider(ABC):
             True if provider is healthy, False otherwise
         """
         pass
+
+    def get_best_vision_model(self, fallback: Optional[str] = None) -> str:
+        """
+        Find the best available vision model.
+        
+        Args:
+            fallback: Fallback model if none found
+            
+        Returns:
+            Best vision model ID or fallback
+        """
+        models = self.get_available_models()
+        vision_models = [m for m in models if self.is_vision_model(m)]
+        
+        if vision_models:
+            return vision_models[0]
+        
+        return fallback or (self.config.model if self.config else "")
 
     def warmup(self) -> bool:
         """

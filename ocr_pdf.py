@@ -3,14 +3,17 @@ OCR Processing Module
 
 This module handles PDF OCR processing with support for multiple providers,
 image compression, retry logic, and progress tracking.
+Optimized for speed with parallel processing and efficient image handling.
 """
 
 import sys
 import os
 import base64
 import time
+import threading
 from pathlib import Path
-from typing import Callable, Optional, Dict, Any
+from typing import Callable, Optional, Dict, Any, List, Tuple
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import fitz
 from tqdm import tqdm
@@ -46,8 +49,8 @@ except ImportError:
     print("⚠️ tenacity not installed. Retry logic disabled. Install with: pip install tenacity")
 
 
-def compress_image(image_data: bytes, max_size: int = 2048, 
-                   quality: int = 85) -> bytes:
+def compress_image(image_data: bytes, max_size: int = 1024, 
+                   quality: int = 75) -> bytes:
     """
     Compress image to reduce size while maintaining readability.
     
@@ -91,7 +94,7 @@ def compress_image(image_data: bytes, max_size: int = 2048,
     except Exception as e:
         print(f"⚠️ Image compression failed: {e}")
         raise CompressionError(
-            page_number=None,
+            page_number=0,  # Fix: Must be int
             original_size=len(image_data),
             error_details=str(e)
         )
@@ -135,8 +138,141 @@ def validate_pdf(pdf_path: Path, max_size_mb: int = 100) -> None:
         )
 
 
+def _check_task_status(task_id: Optional[str], get_status_callback: Optional[Callable]) -> str:
+    """Check current task status."""
+    if task_id and get_status_callback:
+        return get_status_callback(task_id)
+    return 'running'
+
+
+def _write_error_outputs(out_dir: Path, total_pages: int, error_message: str, logger) -> None:
+    """
+    Write error output files when OCR processing fails.
+    
+    Args:
+        out_dir: Output directory
+        total_pages: Total number of pages
+        error_message: Error message to include
+        logger: Logger instance
+    """
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except Exception:
+        pass
+        
+    logger.warning(f"Writing error outputs: {error_message}")
+    
+    # Write individual page files with error messages
+    for page_idx in range(total_pages):
+        page_file = out_dir / f"page_{page_idx + 1}.md"
+        try:
+            error_text = f"[OCR Processing Error - Page {page_idx + 1}]\n\n{error_message}"
+            page_file.write_text(error_text, encoding="utf-8")
+        except Exception as e:
+            logger.error(f"Failed to write error file {page_file}: {e}")
+    
+    # Write combined output
+    try:
+        combined_errors = "\n\n".join(
+            f"[Page {page_idx + 1} Error]\n{error_message}"
+            for page_idx in range(total_pages)
+        )
+        (out_dir / "combined.md").write_text(combined_errors, encoding="utf-8")
+    except Exception as e:
+        logger.error(f"Failed to write combined error file: {e}")
+
+
+def _pre_render_pages(doc: fitz.Document, ocr_config: OCRConfig, 
+                      logger, progress_callback: Optional[Callable], 
+                      task_id: Optional[str],
+                      get_status_callback: Optional[Callable] = None) -> List[bytes]:
+    """
+    Pre-render all pages from PDF into memory.
+    This is thread-safe as it serializes access to the document.
+    
+    Args:
+        doc: PyMuPDF document
+        ocr_config: OCR configuration
+        logger: Logger instance
+        progress_callback: Progress callback
+        task_id: Task ID
+        get_status_callback: Callback to check status
+        
+    Returns:
+        List of image bytes for each page
+    """
+    total_pages = doc.page_count
+    page_images: List[bytes] = []
+    
+    for page_idx in tqdm(range(total_pages), desc="Rendering pages"):
+        # Check if task was stopped
+        status = _check_task_status(task_id, get_status_callback)
+        if status == 'stopped':
+            break
+        
+        # Load and render page
+        page = doc.load_page(page_idx)
+        scale = ocr_config.image_scale
+        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
+        img_bytes = pix.tobytes("png")
+        
+        # Compress image if needed
+        if len(img_bytes) > ocr_config.compression_threshold_bytes:
+            try:
+                img_bytes = compress_image(
+                    img_bytes,
+                    max_size=ocr_config.image_max_size,
+                    quality=ocr_config.image_quality
+                )
+            except Exception as e:
+                logger.warning(f"Compression failed for page {page_idx + 1}: {e}")
+        
+        page_images.append(img_bytes)
+        
+        # Update progress
+        if progress_callback:
+            progress_pct = int(((page_idx + 1) / total_pages) * 50)  # First 50% is rendering
+            progress_callback(
+                task_id,
+                progress_pct,
+                total_pages,
+                f"Rendering page {page_idx + 1} of {total_pages}...",
+                status="rendering",
+                current_page=page_idx + 1
+            )
+    
+    return page_images
+
+
+def _process_single_page(args: tuple) -> Tuple[int, str, bool, Optional[str]]:
+    """
+    Process a single page - used for parallel execution.
+    
+    Args:
+        args: Tuple of (page_idx, compressed_image_bytes, provider, progress_callback, task_id, get_status_callback)
+    
+    Returns:
+        Tuple of (page_idx, text, success, error_message)
+    """
+    page_idx, image_bytes, provider, progress_callback, task_id, get_status_callback = args
+    
+    try:
+        # Check if task was stopped
+        status = _check_task_status(task_id, get_status_callback)
+        if status == 'stopped':
+            return (page_idx, "[Processing stopped by user]", False, "Task stopped")
+        
+        # Process with OCR (image already pre-rendered and compressed)
+        text = provider.process_page(image_bytes, f"Page {page_idx + 1}:")
+        
+        return (page_idx, text, True, None)
+        
+    except Exception as e:
+        return (page_idx, f"[Error processing page {page_idx + 1}: {str(e)}]", False, str(e))
+
+
 def run_ocr(
-    pdf_path: str,
+    pdf_path_str: str,
     progress_callback: Optional[Callable] = None,
     task_id: Optional[str] = None,
     model_id: Optional[str] = None,
@@ -144,13 +280,14 @@ def run_ocr(
     selected_provider: Optional[str] = None,
     base_url: Optional[str] = None,
     api_key: Optional[str] = None,
-    timeout: Optional[int] = None
+    timeout: Optional[int] = None,
+    use_parallel: Optional[bool] = None
 ) -> None:
     """
-    Run OCR processing on a PDF file.
+    Run OCR processing on a PDF file with parallel processing for speed.
     
     Args:
-        pdf_path: Path to the PDF file
+        pdf_path_str: Path to the PDF file
         progress_callback: Callback for progress updates
         task_id: Task ID for progress tracking
         model_id: Model ID to use
@@ -158,20 +295,24 @@ def run_ocr(
         selected_provider: Provider to use (defaults to config)
         base_url: Provider base URL (optional)
         api_key: Provider API key (optional)
-        timeout: Request timeout in seconds (optional)
+        timeout: Request timeout in seconds (optional) - MUST be an integer!
         
     Raises:
         OCRException: If processing fails
     """
     logger = get_ocr_logger(task_id)
-    logger.info("Starting OCR processing", extra={'pdf_path': str(pdf_path)})
+    logger.info("Starting OCR processing", extra={'pdf_path': pdf_path_str})
     
     # Load configuration
     config = get_config()
     ocr_config = config.ocr
     
+    # Create output directory EARLY
+    out_dir = Path(ocr_config.output_directory)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    
     # Validate PDF
-    pdf_path = Path(pdf_path)
+    pdf_path = Path(pdf_path_str)
     validate_pdf(pdf_path)
     
     # Open PDF
@@ -184,6 +325,7 @@ def run_ocr(
     logger.info(f"PDF has {total_pages} pages", extra={'total_pages': total_pages})
     
     if total_pages == 0:
+        doc.close()
         raise OCRProcessingError("No pages detected in PDF")
     
     # Determine provider settings
@@ -191,6 +333,7 @@ def run_ocr(
     provider_config = config.get_provider_config(provider_name)
     
     if not provider_config:
+        doc.close()
         raise ProviderInitializationError(
             provider_name,
             f"{provider_name}_base_url"
@@ -202,10 +345,17 @@ def run_ocr(
     final_timeout = timeout or provider_config.timeout
     final_model = model_id or provider_config.model
     
+    # Ensure timeout is an integer - CRITICAL FIX
+    try:
+        final_timeout = int(final_timeout)
+    except (TypeError, ValueError):
+        final_timeout = 300  # Default to 300 seconds if conversion fails
+    
     logger.info(f"Using provider: {provider_name}", extra={
         'provider': provider_name,
         'model': final_model,
-        'base_url': final_base_url
+        'base_url': final_base_url,
+        'timeout': final_timeout
     })
     
     # Create provider with OCR-specific settings from config
@@ -221,35 +371,46 @@ def run_ocr(
         )
         provider = get_provider(provider_name, config=pc)
     except ValueError as e:
+        doc.close()
         raise ProviderInitializationError(provider_name, final_base_url, str(e))
     
     # Initialize provider
-    if not provider.initialize():
-        raise ProviderInitializationError(provider_name, final_base_url)
+    try:
+        if not provider.initialize():
+            doc.close()
+            raise ProviderInitializationError(provider_name, final_base_url)
+    except Exception as e:
+        # Write error outputs before re-raising
+        _write_error_outputs(out_dir, total_pages, str(e), logger)
+        raise
     
     # Validate model exists
     try:
         available_models = provider.get_available_models()
         if final_model not in available_models:
             logger.info(f"Model '{final_model}' not in available models, searching for alternative")
-            best_model = provider.get_best_vision_model(fallback=final_model)
-            if best_model != final_model:
-                logger.info(f"Switching to model: {best_model}")
-                final_model = best_model
+            # Use type check or hasattr safely
+            if hasattr(provider, 'get_best_vision_model'):
+                best_model = provider.get_best_vision_model(fallback=final_model)
+                if best_model != final_model:
+                    logger.info(f"Switching to model: {best_model}")
+                    final_model = best_model
             else:
-                raise ModelNotFoundError(
-                    provider_name,
-                    final_model,
-                    available_models[:5]
-                )
+                # Basic fallback search
+                vision_models = [m for m in available_models if 'vision' in m.lower() or 'vl' in m.lower()]
+                if vision_models:
+                    final_model = vision_models[0]
+                    logger.info(f"Found alternative vision model: {final_model}")
+                else:
+                    raise ModelNotFoundError(
+                        provider_name,
+                        final_model,
+                        available_models[:5]
+                    )
     except Exception as e:
         if not isinstance(e, ModelNotFoundError):
             logger.warning(f"Could not verify model availability: {e}")
         # Continue with provided model
-    
-    # Create output directory
-    out_dir = Path(ocr_config.output_directory)
-    out_dir.mkdir(parents=True, exist_ok=True)
     
     # Initialize progress
     if progress_callback:
@@ -257,25 +418,121 @@ def run_ocr(
             task_id, 
             0, 
             total_pages, 
-            f"Starting OCR with {provider_name}/{final_model}...",
-            status="running"
+            f"Initializing {provider_name}/{final_model}...",
+            status="warmup"
         )
     
     # Warmup
     try:
         logger.info("Warming up provider...")
+        if progress_callback:
+            progress_callback(
+                task_id,
+                0,
+                total_pages,
+                f"Warming up {provider_name} (this may take a moment)...",
+                status="warmup"
+            )
         provider.warmup()
     except Exception as e:
         logger.warning(f"Warmup failed: {e}")
     
-    combined = []
-    
-    # Process each page
-    for page_idx in tqdm(range(total_pages), desc="OCR Pages"):
-        # Check status before processing
-        if get_status_callback:
-            while True:
-                status = get_status_callback(task_id)
+    # Wrap all OCR processing in try/except to ensure outputs are written
+    try:
+        # Pre-render all pages (thread-safe, serialized)
+        logger.info("Pre-rendering all pages...")
+        page_images = _pre_render_pages(doc, ocr_config, logger, progress_callback, task_id, get_status_callback)
+        
+        # Check if stopped during rendering
+        status = _check_task_status(task_id, get_status_callback)
+        if status == 'stopped':
+            logger.info("Task stopped during rendering")
+            if progress_callback:
+                progress_callback(
+                    task_id,
+                    0,
+                    total_pages,
+                    "Processing stopped by user.",
+                    status='stopped'
+                )
+            provider.cleanup()
+            doc.close()
+            _write_error_outputs(out_dir, total_pages, "Processing stopped by user", logger)
+            return
+        
+        # Close document now that all pages are rendered
+        doc.close()
+        
+        # Determine if parallel processing should be used
+        should_use_parallel = use_parallel if use_parallel is not None else ocr_config.parallel_processing
+        
+        # Parallel only if requested, more than 1 page, and workers > 1
+        is_parallel = should_use_parallel and total_pages > 1 and ocr_config.max_workers > 1
+        max_workers = min(ocr_config.max_workers, total_pages)
+        
+        if is_parallel:
+            # PARALLEL PROCESSING MODE
+            logger.info(f"Processing {total_pages} pages with {max_workers} parallel workers")
+            
+            # Prepare arguments for parallel execution
+            page_args = [
+                (page_idx, page_images[page_idx], provider, progress_callback, task_id, get_status_callback)
+                for page_idx in range(total_pages)
+            ]
+            
+            results: Dict[int, str] = {}
+            completed_count = 0
+            
+            # Use ThreadPoolExecutor for parallel OCR processing
+            with ThreadPoolExecutor(max_workers=max_workers) as executor:
+                # Submit all pages for processing
+                future_to_page = {
+                    executor.submit(_process_single_page, args): args[0]
+                    for args in page_args
+                }
+                
+                # Process results as they complete
+                for future in as_completed(future_to_page):
+                    page_idx, text, success, error_msg = future.result()
+                    results[page_idx] = text
+                    completed_count += 1
+                    
+                    # WRITE PAGE RESULT IMMEDIATELY
+                    page_file = out_dir / f"page_{page_idx + 1}.md"
+                    try:
+                        page_file.write_text(text, encoding="utf-8")
+                    except Exception as e:
+                        logger.error(f"Error writing page file {page_file}: {e}")
+
+                    # Update progress (50-100% range, since rendering was 0-50%)
+                    if progress_callback:
+                        progress_pct = 50 + int((completed_count / total_pages) * 50)
+                        progress_callback(
+                            task_id,
+                            progress_pct,
+                            total_pages,
+                            f"OCR processing page {completed_count} of {total_pages}...",
+                            status="running",
+                            current_page=completed_count
+                        )
+            
+            # Combine all results at the end
+            combined: List[str] = []
+            for page_idx in range(total_pages):
+                if page_idx in results:
+                    combined.append(results[page_idx])
+                else:
+                    combined.append(f"[Error: Page {page_idx + 1} not processed]")
+        
+        else:
+            # SEQUENTIAL PROCESSING MODE (fallback for single page or if parallel disabled)
+            logger.info("Using sequential processing")
+            
+            combined = []
+            page_idx = 0
+            while page_idx < total_pages:
+                # Check status before processing
+                status = _check_task_status(task_id, get_status_callback)
                 if status == 'stopped':
                     logger.info("Task stopped by user")
                     if progress_callback:
@@ -286,132 +543,110 @@ def run_ocr(
                             "Processing stopped by user.",
                             status='stopped'
                         )
+                    provider.cleanup()
+                    _write_error_outputs(out_dir, total_pages, "Processing stopped by user", logger)
                     return
+                
                 if status == 'paused':
                     if progress_callback:
                         progress_callback(
                             task_id,
-                            int((page_idx / total_pages) * 100),
+                            50 + int((page_idx / total_pages) * 50),
                             total_pages,
-                            "Processing paused...",
+                            f"Processing paused at page {page_idx + 1}...",
                             status='paused'
                         )
-                    time.sleep(1)
+                    time.sleep(2)
                     continue
-                break
+                
+                # Process page (image already rendered and compressed)
+                try:
+                    text = provider.process_page(page_images[page_idx], f"Page {page_idx + 1}:")
+                    
+                    # WRITE PAGE RESULT IMMEDIATELY
+                    page_file = out_dir / f"page_{page_idx + 1}.md"
+                    page_file.write_text(text, encoding="utf-8")
+                    
+                except Exception as e:
+                    error_msg = f"Error processing page {page_idx + 1}: {e}"
+                    logger.error(error_msg, exc_info=True)
+                    
+                    # Check for specific errors
+                    error_str = str(e).lower()
+                    if "model_not_found" in error_str or "does not exist" in error_str:
+                        raise ModelNotFoundError(
+                            provider_name,
+                            final_model
+                        )
+                    
+                    text = f"[Error processing page {page_idx + 1}: {str(e)}]"
+                    
+                    # WRITE ERROR RESULT IMMEDIATELY
+                    page_file = out_dir / f"page_{page_idx + 1}.md"
+                    page_file.write_text(text, encoding="utf-8")
+                
+                combined.append(text)
+                page_idx += 1
+                
+                # Update progress (50-100% range)
+                if progress_callback:
+                    current_progress = 50 + int((page_idx / total_pages) * 50)
+                    progress_callback(
+                        task_id, 
+                        current_progress, 
+                        total_pages, 
+                        f"Processed page {page_idx} of {total_pages}",
+                        status="running",
+                        current_page=page_idx
+                    )
         
-        # Process page with OCR - check status again before making API call
-        # Load and render page
+        # Write combined output
         try:
-            page = doc.load_page(page_idx)
-            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
-            img_bytes = pix.tobytes("png")
+            (out_dir / "combined.md").write_text("\n\n".join(combined), encoding="utf-8")
         except Exception as e:
-            error_msg = f"Error rendering page {page_idx + 1}: {e}"
-            logger.error(error_msg)
-            if progress_callback:
-                progress_callback(
-                    task_id, 
-                    int((page_idx / total_pages) * 100), 
-                    total_pages, 
-                    error_msg,
-                    status="error"
-                )
-            raise OCRProcessingError(error_msg, page_number=page_idx + 1)
+            logger.error(f"Error writing combined output: {e}")
         
-        # Compress image if needed
-        try:
-            if len(img_bytes) > ocr_config.compression_threshold_bytes:
-                logger.debug(f"Compressing page {page_idx + 1}")
-                img_bytes = compress_image(
-                    img_bytes,
-                    max_size=ocr_config.image_max_size,
-                    quality=ocr_config.image_quality
-                )
-        except Exception as e:
-            logger.warning(f"Image compression failed: {e}")
+        # Success!
+        logger.info("OCR processing complete", extra={
+            'total_pages': total_pages,
+            'output_directory': str(out_dir)
+        })
         
-        # Update progress before processing
         if progress_callback:
-            current_progress = int((page_idx / total_pages) * 100)
             progress_callback(
                 task_id, 
-                current_progress, 
+                100, 
                 total_pages, 
-                f"Processing page {page_idx + 1} of {total_pages}...",
-                status="running"
-            )
-        
-        # Process page with OCR
-        try:
-            text = provider.process_page(img_bytes, f"Page {page_idx + 1}:")
-        except Exception as e:
-            error_msg = f"Error processing page {page_idx + 1}: {e}"
-            logger.error(error_msg, exc_info=True)
-            
-            # Check for specific errors
-            error_str = str(e).lower()
-            if "model_not_found" in error_str or "does not exist" in error_str:
-                raise ModelNotFoundError(
-                    provider_name,
-                    final_model
-                )
-            
-            text = f"[Error processing page {page_idx + 1}: {str(e)}]"
-        
-        # Write page result
-        page_file = out_dir / f"page_{page_idx + 1}.md"
-        try:
-            page_file.write_text(text, encoding="utf-8")
-        except Exception as e:
-            error_msg = f"Error writing page file: {e}"
-            logger.error(error_msg)
-            if progress_callback:
-                progress_callback(
-                    task_id, 
-                    int((page_idx / total_pages) * 100), 
-                    total_pages, 
-                    f"Write error for page {page_idx + 1}: {str(e)}",
-                    status="error"
-                )
-            raise OCRProcessingError(error_msg, page_number=page_idx + 1)
-        
-        combined.append(text)
-        
-        # Update progress after processing
-        if progress_callback:
-            current_progress = int(((page_idx + 1) / total_pages) * 100)
-            progress_callback(
-                task_id, 
-                current_progress, 
-                total_pages, 
-                f"Completed page {page_idx + 1}",
-                status="running"
+                "OCR Completed Successfully!",
+                status="completed"
             )
     
-    # Write combined output
-    try:
-        (out_dir / "combined.md").write_text("\n\n".join(combined), encoding="utf-8")
     except Exception as e:
-        logger.error(f"Error writing combined output: {e}")
+        # Catch any exception during OCR processing and write error outputs
+        logger.error(f"OCR processing failed: {e}", exc_info=True)
+        
+        # Write error outputs for any pages that don't have results yet
+        error_message = str(e)
+        for i in range(total_pages):
+            page_file = out_dir / f"page_{i + 1}.md"
+            if not page_file.exists():
+                try:
+                    page_file.write_text(f"[OCR Processing Error - Page {i + 1}]\n\n{error_message}", encoding="utf-8")
+                except:
+                    pass
+        
+        # Re-raise the original exception
+        if isinstance(e, (OCRException, ProviderInitializationError, ModelNotFoundError)):
+            raise
+        else:
+            raise OCRProcessingError(error_message) from e
     
-    # Cleanup
-    provider.cleanup()
-    doc.close()
-    
-    logger.info("OCR processing complete", extra={
-        'total_pages': total_pages,
-        'output_directory': str(out_dir)
-    })
-    
-    if progress_callback:
-        progress_callback(
-            task_id, 
-            100, 
-            total_pages, 
-            "OCR Completed Successfully!",
-            status="completed"
-        )
+    finally:
+        # Cleanup
+        try:
+            provider.cleanup()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":
@@ -420,4 +655,3 @@ if __name__ == "__main__":
         sys.exit(1)
     
     run_ocr(sys.argv[1])
-

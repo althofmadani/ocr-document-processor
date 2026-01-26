@@ -135,6 +135,16 @@
             color: #0c5460;
         }
 
+        .status-warmup {
+            background-color: #e2d9f3;
+            color: #4b2c82;
+        }
+
+        .status-rendering {
+            background-color: #e0f2f1;
+            color: #004d40;
+        }
+
         .status-completed {
             background-color: #d4edda;
             color: #155724;
@@ -219,11 +229,32 @@
                         <h4>Processing Status</h4>
                         <div class="d-flex justify-content-between align-items-center mb-3">
                             <span id="statusText" class="status-badge status-idle">Idle</span>
-                            <span id="progressPercentage">0%</span>
+                            <div class="text-end">
+                                <span id="overallProgressText" class="fw-bold">0%</span>
+                                <small class="text-muted d-block" style="font-size: 0.7rem;">Overall Progress</small>
+                            </div>
                         </div>
 
-                        <div class="progress mb-3">
-                            <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%"></div>
+                        <!-- Preparation Progress -->
+                        <div id="prepProgressWrapper" class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <small class="text-muted" id="prepStatusLabel">1. Preparation (Warmup & Rendering)</small>
+                                <small id="prepPercentage" class="text-muted">0%</small>
+                            </div>
+                            <div class="progress" style="height: 8px;">
+                                <div id="prepProgressBar" class="progress-bar bg-info progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                            </div>
+                        </div>
+
+                        <!-- OCR Progress -->
+                        <div id="ocrProgressWrapper" class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <small class="text-muted" id="ocrStatusLabel">2. OCR Processing</small>
+                                <small id="ocrPercentage" class="text-muted">0%</small>
+                            </div>
+                            <div class="progress" style="height: 8px;">
+                                <div id="ocrProgressBar" class="progress-bar bg-primary progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                            </div>
                         </div>
 
                         <div class="row mb-3">
@@ -315,8 +346,14 @@
 
                     <div class="mb-3">
                         <label for="apiKey" class="form-label">API Key</label>
-                        <input type="password" class="form-control" id="apiKey" value="lm-studio"
-                            placeholder="Enter your API key">
+                        <div class="input-group">
+                            <input type="password" class="form-control" id="apiKey" value="lm-studio"
+                                placeholder="Enter your API key">
+                            <button class="btn btn-outline-secondary toggle-password" type="button"
+                                id="toggleApiKey" title="Show/Hide API Key">
+                                <i class="fas fa-eye"></i>
+                            </button>
+                        </div>
                     </div>
 
                     <div class="mb-3">
@@ -343,6 +380,17 @@
                     <div class="mb-3">
                         <label for="timeout" class="form-label">Timeout (seconds)</label>
                         <input type="number" class="form-control" id="timeout" value="300">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Processing Mode</label>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="parallelProcessing" checked>
+                            <label class="form-check-label" for="parallelProcessing">
+                                Parallel Processing (Faster)
+                            </label>
+                        </div>
+                        <small class="text-muted">Disable for sequential processing (more stable on low-end systems)</small>
                     </div>
 
                     <button class="btn btn-primary w-100" id="saveConfig">
@@ -420,8 +468,13 @@
             const fileInput = $('#fileInput');
             const progressContainer = $('#progressContainer');
             const resultsContainer = $('#resultsContainer');
-            const progressBar = $('#progressBar');
-            const progressPercentage = $('#progressPercentage');
+            
+            const prepProgressBar = $('#prepProgressBar');
+            const prepPercentage = $('#prepPercentage');
+            const ocrProgressBar = $('#ocrProgressBar');
+            const ocrPercentage = $('#ocrPercentage');
+            const overallProgressText = $('#overallProgressText');
+            
             const statusText = $('#statusText');
             const currentFile = $('#currentFile');
             const pagesProcessed = $('#pagesProcessed');
@@ -499,7 +552,8 @@
                     [`${selectedProvider}_base_url`]: $('#apiEndpoint').val(),
                     [`${selectedProvider}_api_key`]: $('#apiKey').val(),
                     qwen_vl_model: modelId,
-                    timeout: $('#timeout').val()
+                    timeout: $('#timeout').val(),
+                    use_parallel: $('#parallelProcessing').is(':checked')
                 };
 
                 $.ajax({
@@ -594,7 +648,17 @@
                         startProcessBtn.html('<i class="fas fa-play me-2"></i> Start Processing');
 
                         statusMessage.text('File uploaded successfully. Ready to process.');
+                        statusMessage.removeClass('text-danger fw-bold');
                         showToast('File uploaded: ' + file.name, 'success');
+
+                        // Reset progress bars and labels
+                        prepProgressBar.css('width', '0%');
+                        prepPercentage.text('0%');
+                        ocrProgressBar.css('width', '0%');
+                        ocrPercentage.text('0%');
+                        overallProgressText.text('0%');
+                        $('#prepStatusLabel').text('1. Preparation (Warmup & Rendering)');
+                        $('#ocrStatusLabel').text('2. OCR Processing');
 
                         // Start polling for progress
                         startProgressPolling(currentTaskId);
@@ -650,7 +714,7 @@
 
             function updateProgressUI(data) {
                 // Update status badge
-                statusText.removeClass('status-idle status-uploading status-running status-completed status-error status-uploaded');
+                statusText.removeClass('status-idle status-uploading status-running status-warmup status-rendering status-completed status-error status-uploaded');
                 statusText.addClass('status-' + data.status);
                 statusText.text(data.status.charAt(0).toUpperCase() + data.status.slice(1));
 
@@ -658,7 +722,7 @@
                 if (data.status === 'uploaded') {
                     processActionWrapper.show();
                     processControlWrapper.hide();
-                } else if (data.status === 'running') {
+                } else if (data.status === 'running' || data.status === 'warmup' || data.status === 'rendering') {
                     processActionWrapper.hide();
                     processControlWrapper.show();
                     pauseResumeBtn.html('<i class="fas fa-pause me-2"></i> Pause');
@@ -673,10 +737,62 @@
                     processControlWrapper.hide();
                 }
 
-                // Update progress bar
-                progressBar.width(data.progress + '%');
-                progressBar.attr('aria-valuenow', data.progress);
-                progressPercentage.text(data.progress + '%');
+                // Update progress bars
+                let prepWidth = 0;
+                let ocrWidth = 0;
+
+                const prepStatusLabel = $('#prepStatusLabel');
+                const ocrStatusLabel = $('#ocrStatusLabel');
+
+                if (data.status === 'warmup') {
+                    prepWidth = 10;
+                    ocrWidth = 0;
+                    prepProgressBar.addClass('progress-bar-animated');
+                    prepStatusLabel.html('1. Preparation <span class="badge bg-warning text-dark ms-2">Warming up...</span>');
+                } else if (data.status === 'rendering') {
+                    prepWidth = Math.min(100, data.progress * 2);
+                    ocrWidth = 0;
+                    prepProgressBar.addClass('progress-bar-animated');
+                    ocrProgressBar.removeClass('progress-bar-animated');
+                    prepStatusLabel.html('1. Preparation <span class="badge bg-info text-dark ms-2">Rendering pages...</span>');
+                } else if (data.status === 'running') {
+                    prepWidth = 100;
+                    ocrWidth = Math.min(100, (data.progress - 50) * 2);
+                    prepProgressBar.removeClass('progress-bar-animated');
+                    ocrProgressBar.addClass('progress-bar-animated');
+                    prepStatusLabel.html('1. Preparation <span class="badge bg-success ms-2">Complete</span>');
+                    ocrStatusLabel.html('2. OCR Processing <span class="badge bg-primary ms-2">Processing...</span>');
+                } else if (data.status === 'completed') {
+                    prepWidth = 100;
+                    ocrWidth = 100;
+                    prepProgressBar.removeClass('progress-bar-animated');
+                    ocrProgressBar.removeClass('progress-bar-animated');
+                    prepStatusLabel.html('1. Preparation <span class="badge bg-success ms-2">Complete</span>');
+                    ocrStatusLabel.html('2. OCR Processing <span class="badge bg-success ms-2">Complete</span>');
+                } else if (data.status === 'paused') {
+                    // Keep existing widths but stop animation
+                    prepWidth = data.progress <= 50 ? data.progress * 2 : 100;
+                    ocrWidth = data.progress > 50 ? (data.progress - 50) * 2 : 0;
+                    prepProgressBar.removeClass('progress-bar-animated');
+                    ocrProgressBar.removeClass('progress-bar-animated');
+                    if (data.progress <= 50) {
+                        prepStatusLabel.html('1. Preparation <span class="badge bg-secondary ms-2">Paused</span>');
+                    } else {
+                        ocrStatusLabel.html('2. OCR Processing <span class="badge bg-secondary ms-2">Paused</span>');
+                    }
+                } else if (data.status === 'error') {
+                    prepProgressBar.removeClass('progress-bar-animated').addClass('bg-danger');
+                    ocrProgressBar.removeClass('progress-bar-animated').addClass('bg-danger');
+                    statusMessage.addClass('text-danger fw-bold');
+                }
+
+                prepProgressBar.css('width', prepWidth + '%');
+                prepPercentage.text(Math.round(prepWidth) + '%');
+                
+                ocrProgressBar.css('width', ocrWidth + '%');
+                ocrPercentage.text(Math.round(ocrWidth) + '%');
+                
+                overallProgressText.text(data.progress + '%');
 
                 // Update file info
                 currentFile.text(data.file_name || 'None');
@@ -868,6 +984,7 @@
                     $('#apiEndpoint').val(savedEndpoint || data[baseUrlKey] || data.lmstudio_base_url);
                     $('#apiKey').val(savedApiKey || data[apiKeyKey] || data.lmstudio_api_key);
                     $('#timeout').val(data.timeout);
+                    $('#parallelProcessing').prop('checked', data.parallel_processing !== false);
                     $('#modelIdFallback').val(data.qwen_vl_model);
 
                     // Load models and then select the configured one
@@ -896,7 +1013,8 @@
                     [`${selectedProvider}_base_url`]: $('#apiEndpoint').val(),
                     [`${selectedProvider}_api_key`]: $('#apiKey').val(),
                     qwen_vl_model: modelId,
-                    timeout: $('#timeout').val()
+                    timeout: $('#timeout').val(),
+                    parallel_processing: $('#parallelProcessing').is(':checked')
                 };
 
                 $.ajax({
@@ -968,11 +1086,42 @@
                 }
             });
 
+            // Fetch models when API key input loses focus or Enter is pressed
+            $('#apiKey').on('blur', function () {
+                const provider = $('#providerSelect').val();
+                if (provider === 'gemini' || provider === 'cerebras') {
+                    loadModels($('#modelSelect').val());
+                }
+            });
+
+            $('#apiKey').on('keypress', function (e) {
+                if (e.which === 13) { // Enter key
+                    const provider = $('#providerSelect').val();
+                    if (provider === 'gemini' || provider === 'cerebras') {
+                        loadModels($('#modelSelect').val());
+                    }
+                }
+            });
+
             // Auto-save API endpoint when user types
             $('#apiEndpoint').on('input', function () {
                 const provider = $('#providerSelect').val();
                 if (provider) {
                     saveApiEndpoint(provider, $(this).val());
+                }
+            });
+
+            // Toggle API key visibility
+            $('#toggleApiKey').click(function () {
+                const apiKeyInput = $('#apiKey');
+                const icon = $(this).find('i');
+                
+                if (apiKeyInput.attr('type') === 'password') {
+                    apiKeyInput.attr('type', 'text');
+                    icon.removeClass('fa-eye').addClass('fa-eye-slash');
+                } else {
+                    apiKeyInput.attr('type', 'password');
+                    icon.removeClass('fa-eye-slash').addClass('fa-eye');
                 }
             });
 

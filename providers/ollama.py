@@ -138,6 +138,14 @@ class OllamaProvider(OCRProvider):
         # Check if this is a cloud endpoint
         is_cloud = any(endpoint in self.config.base_url for endpoint in self.CLOUD_ENDPOINTS)
         
+        # Ensure timeout is an integer - CRITICAL FIX
+        timeout_value = self.config.timeout
+        if isinstance(timeout_value, str):
+            timeout_value = int(timeout_value)
+        elif not isinstance(timeout_value, int):
+            timeout_value = int(timeout_value)
+        self.config.timeout = timeout_value
+        
         # For cloud endpoints, use a longer timeout
         if is_cloud or self._is_openai_compatible:
             self.config.timeout = max(self.config.timeout, 600)
@@ -176,7 +184,7 @@ class OllamaProvider(OCRProvider):
         page_info = f"Page {page_number}"
         return OCR_USER_PROMPT_TEMPLATE.format(page_info=page_info)
 
-    def process_page(self, image_data: bytes, prompt: str = None, system_prompt: str = None) -> str:
+    def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
         Process a single page image and extract text.
 
@@ -196,11 +204,16 @@ class OllamaProvider(OCRProvider):
         page_number = 1
         if prompt and "Page " in prompt:
             try:
-                page_number = int(prompt.split("Page ")[1].split(":")[0])
+                page_number_str = prompt.split("Page ")[1].split(":")[0]
+                page_number = int(page_number_str)
             except (ValueError, IndexError):
                 pass
 
-        ocr_prompt = prompt or self._get_ocr_prompt(page_number)
+        # ALWAYS use the detailed OCR prompt template to ensure high quality extraction
+        # If a prompt was provided (like "Page X:"), we append it to the detailed instructions
+        ocr_prompt = self._get_ocr_prompt(page_number)
+        if prompt and prompt != f"Page {page_number}:":
+            ocr_prompt += f"\n\nContext: {prompt}"
         
         # Get system prompt - use override, config, or default
         effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
@@ -476,7 +489,7 @@ class OllamaProvider(OCRProvider):
             print(f"Ollama warmup failed: {e}")
             return False
 
-    def get_best_vision_model(self, fallback: str = None) -> str:
+    def get_best_vision_model(self, fallback: Optional[str] = None) -> str:
         """
         Find the best available vision model.
 

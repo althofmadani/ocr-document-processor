@@ -14,7 +14,7 @@ from .base import OCRProvider, ProviderConfig
 
 
 # Default vision model for Cerebras
-DEFAULT_CEREBRAS_MODEL = "llama-4-scout-2025"
+DEFAULT_CEREBRAS_MODEL = "llama3.2-11b-vision-preview"
 
 
 class CerebrasProvider(OCRProvider):
@@ -26,7 +26,7 @@ class CerebrasProvider(OCRProvider):
     
     # Vision model keywords for detection
     VISION_KEYWORDS = [
-        'vision', 'vl', 'llama-4', 'multimodal'
+        'vision', 'vl', 'llama-4', 'multimodal', 'llama3.2'
     ]
     
     def __init__(
@@ -43,32 +43,25 @@ class CerebrasProvider(OCRProvider):
         Args:
             base_url: Cerebras API URL (default: https://api.cerebras.ai/v1)
             api_key: Cerebras API key (required)
-            model: Model ID (default: llama-4-scout-2025)
+            model: Model ID (default: llama-3.3-70b)
             timeout: Request timeout in seconds (default: 300)
             config: ProviderConfig object
         """
         if config:
-            # Validate API key if provided in config
-            if config.api_key or api_key:
-                super().__init__(config)
-            else:
-                raise ValueError("Cerebras API key is required")
+            super().__init__(config)
         else:
-            if not api_key:
-                raise ValueError("Cerebras API key is required")
-            
             # Use the base class automatic base URL assignment if base_url is not provided
             if base_url:
                 config_obj = ProviderConfig(
                     base_url=base_url,
-                    api_key=api_key,
+                    api_key=api_key or "",
                     model=model or DEFAULT_CEREBRAS_MODEL,
                     timeout=timeout or 300
                 )
             else:
                 # Let the base class assign the default base URL
                 config_obj = ProviderConfig(
-                    api_key=api_key,
+                    api_key=api_key or "",
                     model=model or DEFAULT_CEREBRAS_MODEL,
                     timeout=timeout or 300
                 )
@@ -82,6 +75,11 @@ class CerebrasProvider(OCRProvider):
     
     def initialize(self) -> bool:
         """Initialize the Cerebras client."""
+        # We allow initialization without a key, but health check will fail
+        # This allows get_available_models to provide fallbacks
+        if not self.config.api_key:
+            return False
+
         try:
             self._client = CerebrasClient(
                 base_url=self.config.base_url,
@@ -113,20 +111,21 @@ class CerebrasProvider(OCRProvider):
             f"Page {page_number}:"
         )
 
-    def process_page(self, image_data: bytes, prompt: str = None) -> str:
+    def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
         Process a single page image and extract text.
 
         Args:
             image_data: Raw image bytes (PNG, JPEG, etc.)
             prompt: Optional custom prompt for OCR
+            system_prompt: Optional system prompt override
 
         Returns:
             Extracted text content
         """
         if not self._client:
             if not self.initialize():
-                raise RuntimeError("Cerebras provider not initialized properly.")
+                raise RuntimeError("Cerebras provider not initialized properly. Check your API key.")
 
         # Determine page number from prompt if available
         page_number = 1
@@ -137,18 +136,23 @@ class CerebrasProvider(OCRProvider):
                 pass
 
         ocr_prompt = prompt or self._get_ocr_prompt(page_number)
+        
+        # System instructions
+        effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
 
         img64 = self._encode_image(image_data)
 
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": ocr_prompt},
-                    {"type": "image_url", "image_url": {"url": img64}},
-                ],
-            }
-        ]
+        messages = []
+        if effective_system_prompt:
+            messages.append({"role": "system", "content": effective_system_prompt})
+            
+        messages.append({
+            "role": "user",
+            "content": [
+                {"type": "text", "text": ocr_prompt},
+                {"type": "image_url", "image_url": {"url": img64}},
+            ],
+        })
 
         response = self._client.chat.completions.create(
             model=self.model,
@@ -156,8 +160,19 @@ class CerebrasProvider(OCRProvider):
             max_tokens=4096
         )
 
-        text = response.choices[0].message.content
+        text = response.choices[0].message.content or ""
         return text
+
+    def _get_fallback_models(self) -> List[str]:
+        """Get a list of known Cerebras models as fallback."""
+        return [
+            "llama3.2-11b-vision-preview",
+            "llama3.2-90b-vision-preview",
+            "llama3.3-70b",
+            "llama3.1-8b",
+            "llama3.1-70b",
+            "llama3.1-405b",
+        ]
 
     def get_available_models(self) -> List[str]:
         """
@@ -166,16 +181,19 @@ class CerebrasProvider(OCRProvider):
         Returns:
             List of model identifiers
         """
+        if not self.config.api_key:
+            return self._get_fallback_models()
+
         if not self._client:
             if not self.initialize():
-                return []
+                return self._get_fallback_models()
 
         try:
             response = self._client.models.list()
             return [model.id for model in response.data]
         except Exception as e:
             print(f"Error fetching models from Cerebras: {e}")
-            return []
+            return self._get_fallback_models()
 
     def is_vision_model(self, model_id: str) -> bool:
         """
