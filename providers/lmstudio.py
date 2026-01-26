@@ -147,15 +147,7 @@ class LMStudioProvider(OCRProvider):
     
     def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
-        Process a single page image and extract text.
-        
-        Args:
-            image_data: Raw image bytes (PNG format)
-            prompt: Optional custom prompt (uses default if None)
-            system_prompt: Optional system prompt override
-            
-        Returns:
-            Extracted text content
+        Process a single page image and extract text with retry logic.
         """
         if not self._client:
             raise RuntimeError("Provider not initialized. Call initialize() first.")
@@ -171,8 +163,6 @@ class LMStudioProvider(OCRProvider):
                 pass
         
         ocr_prompt = prompt or self._get_ocr_prompt(page_number)
-        
-        # Get system prompt - use override or config
         effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
 
         messages = []
@@ -187,13 +177,19 @@ class LMStudioProvider(OCRProvider):
             ],
         })
         
-        response = self._client.chat.completions.create(
-            model=self.model,
-            messages=messages
-        )
-        
-        text = response.choices[0].message.content or ""
-        return text
+        def _do_completion():
+            return self._client.chat.completions.create(
+                model=self.model,
+                messages=messages
+            )
+
+        try:
+            response = self._with_retry(_do_completion)
+            text = response.choices[0].message.content or ""
+            return text
+        except Exception as e:
+            raise RuntimeError(f"LM Studio OCR processing failed after retries: {e}")
+
 
     def get_available_models(self) -> List[str]:
         """

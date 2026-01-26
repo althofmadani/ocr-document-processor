@@ -162,15 +162,7 @@ class GeminiProvider(OCRProvider):
     
     def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
-        Process a single page image and extract text.
-        
-        Args:
-            image_data: Raw image bytes (PNG, JPEG, etc.)
-            prompt: Optional custom prompt for OCR
-            system_prompt: Optional system prompt override
-            
-        Returns:
-            Extracted text content
+        Process a single page image and extract text with retry logic.
         """
         from PIL import Image
         from io import BytesIO
@@ -184,66 +176,45 @@ class GeminiProvider(OCRProvider):
                 pass
         
         ocr_prompt = prompt or self._get_ocr_prompt(page_number)
-        
-        # Get the client
         client = self._get_client()
-        
-        # Load image using PIL
         img = Image.open(BytesIO(image_data))
-        
-        # Prepare content for the API
-        # Create content with text and image
         contents = [ocr_prompt, img]
         
-        # System instructions if provided
         config = {}
         if system_prompt or self.config.system_prompt:
              config['system_instruction'] = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
         
-        try:
-            # Use the official SDK's generate_content method
-            response = client.models.generate_content(
+        def _do_generate():
+            return client.models.generate_content(
                 model=self.model,
                 contents=contents,
                 config=config if config else None
             )
+
+        try:
+            # Use the retry helper from base class
+            response = self._with_retry(_do_generate)
             
             # Extract text from response
             if hasattr(response, 'text') and response.text:
                 return response.text
             elif hasattr(response, 'candidates') and response.candidates:
-                # Fallback for different response format
                 candidate = response.candidates[0]
                 if hasattr(candidate, 'text') and candidate.text:
                     return candidate.text
-                # Try to get from content
                 content = candidate.content if hasattr(candidate, 'content') else candidate
                 if hasattr(content, 'parts') and content.parts:
                     return content.parts[0].text
             
-            # If we get here, try to convert response to string
             return str(response)
             
         except Exception as e:
-            # Handle specific error cases
+            # Handle specific error cases (authentication, etc. should not be retried)
             error_str = str(e).lower()
-            
             if 'api_key' in error_str or 'authentication' in error_str:
-                raise ValueError(
-                    "Gemini API authentication failed. Please check your API key. "
-                    "Set it via config, GEMINI_API_KEY or GOOGLE_API_KEY environment variable."
-                )
-            elif 'model' in error_str and ('not found' in error_str or 'does not exist' in error_str):
-                raise ValueError(
-                    f"Model '{self.model}' not found or not accessible. "
-                    "Please check the model name and your API access."
-                )
-            elif 'rate' in error_str or 'quota' in error_str:
-                raise RuntimeError(
-                    "Gemini API rate limit exceeded. Please wait before retrying."
-                )
+                raise ValueError(f"Gemini API authentication failed: {e}")
             
-            raise RuntimeError(f"Gemini OCR processing failed: {e}")
+            raise RuntimeError(f"Gemini OCR processing failed after retries: {e}")
     
     def _get_ocr_prompt(self, page_number: int) -> str:
         """

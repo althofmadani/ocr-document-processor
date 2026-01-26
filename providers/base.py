@@ -118,6 +118,44 @@ class OCRProvider(ABC):
         }
         return default_keys.get(provider_name, "")
     
+    def _with_retry(self, func, *args, **kwargs):
+        """
+        Execute a function with exponential backoff retry for transient errors.
+        """
+        import time
+        import random
+        from exceptions import ProviderConnectionError, ProviderError
+        
+        max_retries = kwargs.pop('max_retries', 3)
+        base_delay = 2
+        
+        for attempt in range(max_retries):
+            try:
+                return func(*args, **kwargs)
+            except Exception as e:
+                # If it's the last attempt, raise the error
+                if attempt == max_retries - 1:
+                    raise
+                
+                # Identify transient errors that are worth retrying
+                error_msg = str(e).lower()
+                transient_indicators = [
+                    'rate limit', '429', 'timeout', 'connection', '500', '502', '503', '504',
+                    'overloaded', 'service unavailable', 'deadline exceeded'
+                ]
+                
+                is_transient = any(indicator in error_msg for indicator in transient_indicators)
+                
+                if not is_transient:
+                    raise
+                
+                # Calculate delay with jitter: base * 2^attempt + random
+                delay = base_delay * (2 ** attempt) + random.uniform(0, 1)
+                
+                # Log the retry (using print as a simple fallback if logger isn't available)
+                print(f"⚠️ Transient error: {e}. Retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries})...")
+                time.sleep(delay)
+    
     @property
     def client(self):
         """Get the provider's client object."""

@@ -276,7 +276,8 @@ def _register_routes(app: Flask) -> None:
     
     def update_task_progress(task_id: str, progress: int, total_pages: int,
                              message: str, status: str = 'running', 
-                             current_page: Optional[int] = None) -> None:
+                             current_page: Optional[int] = None,
+                             page_states: Optional[Dict[str, str]] = None) -> None:
         """Update task progress in thread-safe manner."""
         with _tasks_lock:
             if task_id in _tasks:
@@ -292,6 +293,11 @@ def _register_routes(app: Flask) -> None:
                     
                     if current_page is not None:
                         _tasks[task_id]['current_page'] = current_page
+                    
+                    if page_states is not None:
+                        if 'page_states' not in _tasks[task_id]:
+                            _tasks[task_id]['page_states'] = {}
+                        _tasks[task_id]['page_states'].update(page_states)
                     
                     _tasks[task_id]['message'] = message
                     
@@ -410,6 +416,7 @@ def _register_routes(app: Flask) -> None:
                 'status': 'uploaded',
                 'current_page': 0,
                 'total_pages': 0,
+                'page_states': {},
                 'progress': 0,
                 'message': 'File uploaded. Ready to process.',
                 'start_time': datetime.now().isoformat(),

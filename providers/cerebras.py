@@ -113,15 +113,7 @@ class CerebrasProvider(OCRProvider):
 
     def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
-        Process a single page image and extract text.
-
-        Args:
-            image_data: Raw image bytes (PNG, JPEG, etc.)
-            prompt: Optional custom prompt for OCR
-            system_prompt: Optional system prompt override
-
-        Returns:
-            Extracted text content
+        Process a single page image and extract text with retry logic.
         """
         if not self._client:
             if not self.initialize():
@@ -136,10 +128,7 @@ class CerebrasProvider(OCRProvider):
                 pass
 
         ocr_prompt = prompt or self._get_ocr_prompt(page_number)
-        
-        # System instructions
         effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
-
         img64 = self._encode_image(image_data)
 
         messages = []
@@ -154,14 +143,20 @@ class CerebrasProvider(OCRProvider):
             ],
         })
 
-        response = self._client.chat.completions.create(
-            model=self.model,
-            messages=messages,
-            max_tokens=4096
-        )
+        def _do_completion():
+            return self._client.chat.completions.create(
+                model=self.model,
+                messages=messages,
+                max_tokens=4096
+            )
 
-        text = response.choices[0].message.content or ""
-        return text
+        try:
+            response = self._with_retry(_do_completion)
+            text = response.choices[0].message.content or ""
+            return text
+        except Exception as e:
+            raise RuntimeError(f"Cerebras OCR processing failed after retries: {e}")
+
 
     def _get_fallback_models(self) -> List[str]:
         """Get a list of known Cerebras models as fallback."""

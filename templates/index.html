@@ -8,180 +8,188 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <style>
-        /* Dark mode styles */
-        body.dark-mode {
-            background-color: #1a1a2e;
-            color: #e0e0e0;
-        }
-
-        body.dark-mode .upload-area {
-            background-color: #16213e;
-            border-color: #667eea;
-        }
-
-        body.dark-mode .upload-area:hover {
-            background-color: #1f2b4d;
-        }
-
-        body.dark-mode .result-card,
-        body.dark-mode .config-panel {
-            background-color: #16213e;
-            color: #e0e0e0;
-        }
-
-        body.dark-mode .file-preview {
-            background-color: #0f0f23;
-            color: #e0e0e0;
-            border-color: #333;
-        }
-
-        body.dark-mode .form-control,
-        body.dark-mode .form-select {
-            background-color: #0f0f23;
-            border-color: #333;
-            color: #e0e0e0;
-        }
-
-        body.dark-mode .nav-tabs .nav-link {
-            color: #a0a0a0;
-        }
-
-        body.dark-mode .nav-tabs .nav-link.active {
-            color: #667eea;
-        }
-
-        body.dark-mode small,
-        body.dark-mode .text-muted {
-            color: #a0a0a0 !important;
-        }
-
         body {
-            background-color: #f8f9fa;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f0f2f5;
+            font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            color: #1a1f36;
         }
 
         .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
             color: white;
-            padding: 2rem 0;
-            margin-bottom: 2rem;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            padding: 3rem 0;
+            margin-bottom: 2.5rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            border-bottom-left-radius: 20px;
+            border-bottom-right-radius: 20px;
         }
 
         .upload-area {
-            border: 2px dashed #667eea;
-            border-radius: 10px;
-            padding: 3rem;
+            border: 2px dashed #6366f1;
+            border-radius: 16px;
+            padding: 4rem 2rem;
             text-align: center;
             cursor: pointer;
-            transition: all 0.3s;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
             background-color: white;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
         }
 
         .upload-area:hover {
-            border-color: #764ba2;
-            background-color: #f8f9fa;
+            border-color: #8b5cf6;
+            background-color: #f9fafb;
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
         }
 
         .upload-area.dragover {
-            border-color: #764ba2;
-            background-color: #f0f1f5;
+            border-color: #8b5cf6;
+            background-color: #eef2ff;
+            transform: scale(1.02);
         }
 
         .progress-container {
-            margin-top: 2rem;
+            margin-top: 1rem;
             display: none;
         }
 
-        .result-card {
+        .result-card, .config-panel {
             background-color: white;
-            border-radius: 10px;
-            padding: 1.5rem;
-            margin-bottom: 1rem;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            border-radius: 16px;
+            border: none;
+            padding: 1.75rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            transition: all 0.3s ease;
+        }
+
+        .result-card:hover, .config-panel:hover {
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
         }
 
         .file-preview {
-            max-height: 300px;
+            max-height: 400px;
             overflow-y: auto;
-            border: 1px solid #e9ecef;
-            border-radius: 5px;
-            padding: 1rem;
-            background-color: #f8f9fa;
-            font-family: 'Courier New', monospace;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            padding: 1.25rem;
+            background-color: #f8fafc;
+            font-family: 'JetBrains Mono', 'Fira Code', monospace;
+            font-size: 0.9rem;
             white-space: pre-wrap;
+            line-height: 1.6;
         }
 
         .status-badge {
-            display: inline-block;
-            padding: 0.5rem 1rem;
-            border-radius: 20px;
-            font-weight: bold;
-            font-size: 0.9rem;
+            display: inline-flex;
+            align-items: center;
+            padding: 0.4rem 1rem;
+            border-radius: 9999px;
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.025em;
         }
 
-        .status-idle {
-            background-color: #e9ecef;
-            color: #6c757d;
+        .status-idle { background-color: #f3f4f6; color: #4b5563; }
+        .status-uploading { background-color: #fef3c7; color: #92400e; }
+        .status-running { background-color: #dcfce7; color: #166534; animation: pulse 2s infinite; }
+        .status-warmup { background-color: #ede9fe; color: #5b21b6; }
+        .status-rendering { background-color: #e0f2fe; color: #075985; }
+        .status-completed { background-color: #dcfce7; color: #166534; }
+        .status-uploaded { background-color: #dbeafe; color: #1e40af; }
+        .status-error { background-color: #fee2e2; color: #991b1b; }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.7; }
+            100% { opacity: 1; }
         }
 
-        .status-uploading {
-            background-color: #fff3cd;
-            color: #856404;
-        }
-
-        .status-running {
-            background-color: #d1ecf1;
-            color: #0c5460;
-        }
-
-        .status-warmup {
-            background-color: #e2d9f3;
-            color: #4b2c82;
-        }
-
-        .status-rendering {
-            background-color: #e0f2f1;
-            color: #004d40;
-        }
-
-        .status-completed {
-            background-color: #d4edda;
-            color: #155724;
-        }
-
-        .status-uploaded {
-            background-color: #cfe2ff;
-            color: #084298;
-        }
-
-        .status-error {
-            background-color: #f8d7da;
-            color: #721c24;
-        }
-
-        .config-panel {
-            background-color: white;
-            border-radius: 10px;
-            padding: 1.5rem;
-            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-            margin-top: 2rem;
+        .nav-tabs {
+            border-bottom: 2px solid #f3f4f6;
+            gap: 0.5rem;
         }
 
         .nav-tabs .nav-link {
-            color: #667eea;
+            color: #6b7280;
             border: none;
-            border-bottom: 3px solid transparent;
+            padding: 0.75rem 1.25rem;
+            border-radius: 8px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+
+        .nav-tabs .nav-link:hover {
+            background-color: #f9fafb;
+            color: #4f46e5;
         }
 
         .nav-tabs .nav-link.active {
-            color: #764ba2;
-            border-bottom-color: #764ba2;
-            font-weight: bold;
+            color: #4f46e5;
+            background-color: #eef2ff;
+            font-weight: 600;
         }
 
-        .provider-icon {
+        .form-control, .form-select {
+            border-radius: 10px;
+            border: 1px solid #d1d5db;
+            padding: 0.625rem 0.875rem;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .form-control:focus, .form-select:focus {
+            border-color: #6366f1;
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+            border: none;
+            border-radius: 10px;
+            padding: 0.625rem 1.25rem;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+        }
+
+        .form-switch .form-check-input {
+            width: 3em;
+            height: 1.5em;
+            cursor: pointer;
+        }
+
+        .page-item-status {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem;
+            border-bottom: 1px solid #f3f4f6;
+        }
+
+        .page-item-status:last-child { border-bottom: none; }
+
+        .page-dot {
+            height: 8px;
+            width: 8px;
+            border-radius: 50%;
+            display: inline-block;
             margin-right: 8px;
+        }
+
+        .dot-pending { background-color: #d1d5db; }
+        .dot-running { background-color: #6366f1; animation: blink 1s infinite; }
+        .dot-completed { background-color: #10b981; }
+        .dot-error { background-color: #ef4444; }
+
+        @keyframes blink {
+            0% { opacity: 0.3; }
+            50% { opacity: 1; }
+            100% { opacity: 0.3; }
         }
     </style>
 </head>
@@ -202,99 +210,128 @@
         </div>
 
         <div class="header text-center">
-            <div class="d-flex justify-content-between align-items-center px-5">
-                <div></div> <!-- Spacer -->
-                <h1 class="display-4">📄 Document OCR Processor</h1>
-                <button class="btn btn-outline-light btn-sm" id="darkModeToggle" title="Toggle Dark Mode">
-                    <i class="fas fa-moon"></i>
-                </button>
-            </div>
-            <p class="lead">Upload PDF files and extract text using advanced OCR technology</p>
+            <h1 class="display-5 fw-bold mb-2">📄 Document OCR Processor</h1>
+            <p class="lead opacity-90">Upload PDF files and extract text using advanced AI models</p>
         </div>
 
         <div class="row">
             <div class="col-md-8">
                 <!-- Upload Section -->
                 <div class="upload-area" id="uploadArea">
-                    <i class="fas fa-cloud-upload-alt fa-3x mb-3" style="color: #667eea;"></i>
-                    <h4>Drag & Drop PDF Files Here</h4>
-                    <p class="text-muted">or click to browse</p>
-                    <p class="small text-muted">Supports PDF files up to 100MB</p>
+                    <div class="mb-4">
+                        <i class="fas fa-file-pdf fa-4x" style="color: #6366f1;"></i>
+                    </div>
+                    <h4 class="fw-bold">Drag & Drop PDF Files Here</h4>
+                    <p class="text-muted mb-0">or click to browse your computer</p>
+                    <div class="mt-4">
+                        <span class="badge bg-light text-dark border px-3 py-2">Max size: 100MB</span>
+                    </div>
                 </div>
                 <input type="file" id="fileInput" accept=".pdf" style="display: none;">
 
                 <!-- Progress Section -->
                 <div class="progress-container" id="progressContainer">
                     <div class="result-card">
-                        <h4>Processing Status</h4>
-                        <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-4">
+                            <h4 class="fw-bold mb-0">Processing Status</h4>
                             <span id="statusText" class="status-badge status-idle">Idle</span>
-                            <div class="text-end">
-                                <span id="overallProgressText" class="fw-bold">0%</span>
-                                <small class="text-muted d-block" style="font-size: 0.7rem;">Overall Progress</small>
+                        </div>
+
+                        <div class="mb-4">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-600 text-muted small">Overall Completion</span>
+                                <span id="overallProgressText" class="fw-bold text-primary">0%</span>
+                            </div>
+                            <div class="progress" style="height: 12px; border-radius: 6px; background-color: #f3f4f6;">
+                                <div id="overallProgressBar" class="progress-bar bg-primary progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
                             </div>
                         </div>
 
-                        <!-- Preparation Progress -->
-                        <div id="prepProgressWrapper" class="mb-3">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <small class="text-muted" id="prepStatusLabel">1. Preparation (Warmup & Rendering)</small>
-                                <small id="prepPercentage" class="text-muted">0%</small>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <!-- Preparation Progress -->
+                                <div id="prepProgressWrapper" class="p-3 border rounded-3 bg-light bg-opacity-50">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <small class="fw-bold text-muted">1. Preparation</small>
+                                        <small id="prepPercentage" class="fw-bold">0%</small>
+                                    </div>
+                                    <div class="progress" style="height: 6px;">
+                                        <div id="prepProgressBar" class="progress-bar bg-info" role="progressbar" style="width: 0%"></div>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="progress" style="height: 8px;">
-                                <div id="prepProgressBar" class="progress-bar bg-info progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                            <div class="col-md-6">
+                                <!-- OCR Progress -->
+                                <div id="ocrProgressWrapper" class="p-3 border rounded-3 bg-light bg-opacity-50">
+                                    <div class="d-flex justify-content-between align-items-center mb-2">
+                                        <small class="fw-bold text-muted">2. OCR Analysis</small>
+                                        <small id="ocrPercentage" class="fw-bold">0%</small>
+                                    </div>
+                                    <div class="progress" style="height: 6px;">
+                                        <div id="ocrProgressBar" class="progress-bar bg-primary" role="progressbar" style="width: 0%"></div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
-                        <!-- OCR Progress -->
-                        <div id="ocrProgressWrapper" class="mb-3">
-                            <div class="d-flex justify-content-between align-items-center mb-1">
-                                <small class="text-muted" id="ocrStatusLabel">2. OCR Processing</small>
-                                <small id="ocrPercentage" class="text-muted">0%</small>
-                            </div>
-                            <div class="progress" style="height: 8px;">
-                                <div id="ocrProgressBar" class="progress-bar bg-primary progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
-                            </div>
-                        </div>
-
-                        <div class="row mb-3">
+                        <div class="row mb-4">
                             <div class="col-6">
-                                <small class="text-muted">File:</small>
-                                <p id="currentFile" class="mb-0">None</p>
+                                <div class="p-3 border rounded-3 h-100">
+                                    <small class="text-muted d-block mb-1">Current File</small>
+                                    <span id="currentFile" class="fw-bold text-truncate d-block">-</span>
+                                </div>
                             </div>
                             <div class="col-6">
-                                <small class="text-muted">Pages Processed:</small>
-                                <p id="pagesProcessed" class="mb-0">0 / 0</p>
+                                <div class="p-3 border rounded-3 h-100">
+                                    <small class="text-muted d-block mb-1">Progress</small>
+                                    <span id="pagesProcessed" class="fw-bold">0 / 0 pages</span>
+                                </div>
                             </div>
                         </div>
 
-                        <div class="row">
+                        <div class="row mb-4">
                             <div class="col-6">
-                                <small class="text-muted">Start Time:</small>
-                                <p id="startTime" class="mb-0">-</p>
+                                <small class="text-muted d-block">Started At</small>
+                                <span id="startTime" class="fw-medium">-</span>
                             </div>
                             <div class="col-6">
-                                <small class="text-muted">Est. Time Remaining:</small>
-                                <p id="etaTime" class="mb-0">-</p>
+                                <small class="text-muted d-block">Est. Remaining</small>
+                                <span id="etaTime" class="fw-medium text-primary">-</span>
                             </div>
                         </div>
 
-                        <div class="mt-3">
-                            <small class="text-muted">Message:</small>
-                            <p id="statusMessage" class="mb-0">Ready to process PDF files</p>
+                        <div class="alert alert-info border-0 bg-light p-3 mb-4">
+                            <i class="fas fa-info-circle me-2"></i>
+                            <span id="statusMessage">Ready to process document</span>
+                        </div>
+
+                        <!-- Detailed Page Progress (Collapsible) -->
+                        <div class="mt-4">
+                            <button class="btn btn-outline-secondary btn-sm w-100 mb-2 d-flex justify-content-between align-items-center py-2" type="button" data-bs-toggle="collapse" data-bs-target="#pageProgressCollapse" aria-expanded="false" aria-controls="pageProgressCollapse">
+                                <span class="fw-600"><i class="fas fa-tasks me-2"></i>Page-by-Page Progress</span>
+                                <i class="fas fa-chevron-down transition-transform"></i>
+                            </button>
+                            <div class="collapse" id="pageProgressCollapse">
+                                <div class="card card-body p-0 overflow-hidden border-0 bg-light" id="pageProgressList" style="max-height: 250px; overflow-y: auto;">
+                                    <div class="text-muted text-center py-4">
+                                        <i class="fas fa-spinner fa-spin mb-2 d-block"></i>
+                                        Waiting for document analysis...
+                                    </div>
+                                </div>
+                            </div>
                         </div>
 
                         <div id="processActionWrapper" class="mt-4 text-center" style="display: none;">
-                            <button id="startProcessBtn" class="btn btn-primary btn-lg px-5">
-                                <i class="fas fa-play me-2"></i> Start Processing
+                            <button id="startProcessBtn" class="btn btn-primary btn-lg px-5 shadow">
+                                <i class="fas fa-play me-2"></i> Start OCR Processing
                             </button>
                         </div>
 
                         <div id="processControlWrapper" class="mt-4 text-center" style="display: none;">
-                            <button id="pauseResumeBtn" class="btn btn-warning btn-lg px-4 me-2">
+                            <button id="pauseResumeBtn" class="btn btn-warning btn-lg px-4 me-2 shadow-sm">
                                 <i class="fas fa-pause me-2"></i> Pause
                             </button>
-                            <button id="stopBtn" class="btn btn-danger btn-lg px-4">
+                            <button id="stopBtn" class="btn btn-danger btn-lg px-4 shadow-sm">
                                 <i class="fas fa-stop me-2"></i> Stop
                             </button>
                         </div>
@@ -304,21 +341,16 @@
                 <!-- Results Section -->
                 <div class="results-container" id="resultsContainer" style="display: none;">
                     <div class="result-card">
-                        <h4>OCR Results</h4>
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h5 id="resultsTitle">Processed Files</h5>
-                            <button class="btn btn-outline-primary btn-sm" id="refreshResults">
-                                <i class="fas fa-sync-alt"></i> Refresh
+                        <div class="d-flex justify-content-between align-items-center mb-4">
+                            <h4 class="fw-bold mb-0">OCR Results</h4>
+                            <button class="btn btn-outline-primary btn-sm rounded-pill" id="refreshResults">
+                                <i class="fas fa-sync-alt me-1"></i> Refresh
                             </button>
                         </div>
 
                         <div id="resultsTabs">
-                            <ul class="nav nav-tabs" id="resultsTab" role="tablist">
-                                <!-- Tab navigation will be added dynamically -->
-                            </ul>
-                            <div class="tab-content mt-3" id="resultsTabContent">
-                                <!-- Tab content will be added dynamically -->
-                            </div>
+                            <ul class="nav nav-tabs mb-4" id="resultsTab" role="tablist"></ul>
+                            <div class="tab-content" id="resultsTabContent"></div>
                         </div>
                     </div>
                 </div>
@@ -327,86 +359,87 @@
             <div class="col-md-4">
                 <!-- Configuration Panel -->
                 <div class="config-panel">
-                    <h4>Configuration</h4>
+                    <h4 class="fw-bold mb-4">Configuration</h4>
 
                     <div class="mb-3">
-                        <label for="providerSelect" class="form-label">Provider</label>
+                        <label for="providerSelect" class="form-label fw-600">AI Provider</label>
                         <select class="form-select" id="providerSelect">
-                            <option value="lmstudio"><i class="provider-icon fas fa-desktop"></i>LM Studio (Local)</option>
-                            <option value="ollama"><i class="provider-icon fas fa-desktop"></i>Ollama (Local/Cloud)</option>
-                            <option value="gemini"><i class="provider-icon fas fa-cloud"></i>Google Gemini (Cloud)</option>
-                            <option value="cerebras"><i class="provider-icon fas fa-cloud"></i>Cerebras (Cloud)</option>
+                            <option value="lmstudio">LM Studio (Local)</option>
+                            <option value="ollama">Ollama (Local/Cloud)</option>
+                            <option value="gemini">Google Gemini (Cloud)</option>
+                            <option value="cerebras">Cerebras (Cloud)</option>
                         </select>
                     </div>
 
                     <div class="mb-3">
-                        <label for="apiEndpoint" class="form-label">API Endpoint</label>
-                        <input type="text" class="form-control" id="apiEndpoint" value="http://localhost:1234/v1">
+                        <label for="apiEndpoint" class="form-label fw-600">API Endpoint</label>
+                        <input type="text" class="form-control" id="apiEndpoint" placeholder="https://api.example.com/v1">
                     </div>
 
                     <div class="mb-3">
-                        <label for="apiKey" class="form-label">API Key</label>
+                        <label for="apiKey" class="form-label fw-600">API Key</label>
                         <div class="input-group">
-                            <input type="password" class="form-control" id="apiKey" value="lm-studio"
-                                placeholder="Enter your API key">
-                            <button class="btn btn-outline-secondary toggle-password" type="button"
-                                id="toggleApiKey" title="Show/Hide API Key">
+                            <input type="password" class="form-control" id="apiKey" placeholder="Enter API key">
+                            <button class="btn btn-outline-secondary toggle-password" type="button" id="toggleApiKey">
                                 <i class="fas fa-eye"></i>
                             </button>
                         </div>
                     </div>
 
                     <div class="mb-3">
-                        <label for="modelSelect" class="form-label">Model ID</label>
+                        <label for="modelSelect" class="form-label fw-600">Model</label>
                         <div class="input-group">
                             <select class="form-select" id="modelSelect">
                                 <option value="" disabled selected>Loading models...</option>
                             </select>
-                            <button class="btn btn-outline-secondary" type="button" id="refreshModels"
-                                title="Refresh available models">
+                            <button class="btn btn-outline-secondary" type="button" id="refreshModels">
                                 <i class="fas fa-sync-alt"></i>
                             </button>
                         </div>
                         <div class="form-check mt-2">
                             <input class="form-check-input" type="checkbox" id="manualModelEntry">
-                            <label class="form-check-label small" for="manualModelEntry">
-                                Enter manually
-                            </label>
+                            <label class="form-check-label small" for="manualModelEntry">Enter manually</label>
                         </div>
-                        <input type="text" class="form-control mt-2" id="modelIdFallback" value="qwen3-vl-8b-instruct"
-                            style="display:none;">
+                        <input type="text" class="form-control mt-2" id="modelIdFallback" style="display:none;">
                     </div>
 
                     <div class="mb-3">
-                        <label for="timeout" class="form-label">Timeout (seconds)</label>
+                        <label for="timeout" class="form-label fw-600">Timeout (sec)</label>
                         <input type="number" class="form-control" id="timeout" value="300">
                     </div>
 
-                    <div class="mb-3">
-                        <label class="form-label">Processing Mode</label>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" id="parallelProcessing" checked>
+                    <div class="mb-4">
+                        <label class="form-label fw-600 d-flex justify-content-between">
+                            Processing Mode
+                            <span id="modeLabel" class="badge bg-secondary">Sequential</span>
+                        </label>
+                        <div class="form-check form-switch custom-switch">
+                            <input class="form-check-input" type="checkbox" id="parallelProcessing" style="cursor: pointer;">
                             <label class="form-check-label" for="parallelProcessing">
-                                Parallel Processing (Faster)
+                                <i class="fas fa-list-ol me-1 text-muted"></i> Sequential ↔ <i class="fas fa-bolt me-1 text-primary"></i> Parallel
                             </label>
                         </div>
-                        <small class="text-muted">Disable for sequential processing (more stable on low-end systems)</small>
+                        <div id="modeWarning" class="alert alert-warning mt-2 py-2 px-3 small border-0 shadow-sm" style="display: none;">
+                            <i class="fas fa-exclamation-triangle me-2"></i>
+                            <span id="modeWarningText"></span>
+                        </div>
+                        <small class="text-muted d-block mt-2">Sequential is safer for local models; Parallel is faster for cloud APIs.</small>
                     </div>
 
-                    <button class="btn btn-primary w-100" id="saveConfig">
-                        <i class="fas fa-save"></i> Save Configuration
+                    <button class="btn btn-primary w-100 py-2 mb-3 shadow-sm" id="saveConfig">
+                        <i class="fas fa-save me-2"></i> Save Configuration
                     </button>
 
-                    <hr>
-
-                    <div class="mt-3">
-                        <h6>Quick Actions</h6>
-                        <button class="btn btn-outline-secondary w-100 mb-2" id="clearResults">
-                            <i class="fas fa-trash"></i> Clear Results
-                        </button>
-                        <button class="btn btn-outline-secondary w-100" id="downloadAll">
-                            <i class="fas fa-download"></i> Download All
-                        </button>
+                    <div class="pt-3 border-top mt-2">
+                        <h6 class="fw-bold mb-3 small text-uppercase letter-spacing-1">Quick Actions</h6>
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-outline-secondary btn-sm" id="clearResults">
+                                <i class="fas fa-trash-alt me-2"></i> Clear Results
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm" id="downloadAll">
+                                <i class="fas fa-download me-2"></i> Download All
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -439,29 +472,40 @@
                 toast.show();
             }
 
-            // Dark mode toggle
-            const darkModeToggle = $('#darkModeToggle');
-            const darkModeIcon = darkModeToggle.find('i');
+            // Processing Mode Switch Logic
+            const parallelSwitch = $('#parallelProcessing');
+            const modeLabel = $('#modeLabel');
+            const modeWarning = $('#modeWarning');
+            const modeWarningText = $('#modeWarningText');
 
-            // Check for saved preference
-            if (localStorage.getItem('darkMode') === 'true') {
-                $('body').addClass('dark-mode');
-                darkModeIcon.removeClass('fa-moon').addClass('fa-sun');
+            function updateModeUI() {
+                const isParallel = parallelSwitch.is(':checked');
+                const provider = $('#providerSelect').val();
+                
+                if (isParallel) {
+                    modeLabel.text('Parallel').removeClass('bg-secondary').addClass('bg-primary');
+                } else {
+                    modeLabel.text('Sequential').removeClass('bg-primary').addClass('bg-secondary');
+                }
+
+                // Logic for warnings
+                let warning = '';
+                if (isParallel && (provider === 'lmstudio' || provider === 'ollama')) {
+                    warning = 'Parallel processing may overwhelm local models and cause crashes or timeouts on consumer hardware.';
+                } else if (!isParallel && (provider === 'gemini' || provider === 'cerebras')) {
+                    warning = 'Sequential mode is significantly slower for cloud providers. Parallel processing is recommended for better performance.';
+                }
+
+                if (warning) {
+                    modeWarningText.text(warning);
+                    modeWarning.fadeIn();
+                } else {
+                    modeWarning.fadeOut();
+                }
             }
 
-            darkModeToggle.click(function () {
-                $('body').toggleClass('dark-mode');
-                const isDark = $('body').hasClass('dark-mode');
-                localStorage.setItem('darkMode', isDark);
-
-                if (isDark) {
-                    darkModeIcon.removeClass('fa-moon').addClass('fa-sun');
-                    showToast('Dark mode enabled', 'info');
-                } else {
-                    darkModeIcon.removeClass('fa-sun').addClass('fa-moon');
-                    showToast('Light mode enabled', 'info');
-                }
-            });
+            parallelSwitch.change(updateModeUI);
+            $('#providerSelect').change(updateModeUI);
 
             // File upload functionality
             const uploadArea = $('#uploadArea');
@@ -469,11 +513,12 @@
             const progressContainer = $('#progressContainer');
             const resultsContainer = $('#resultsContainer');
             
+            const overallProgressBar = $('#overallProgressBar');
+            const overallProgressText = $('#overallProgressText');
             const prepProgressBar = $('#prepProgressBar');
             const prepPercentage = $('#prepPercentage');
             const ocrProgressBar = $('#ocrProgressBar');
             const ocrPercentage = $('#ocrPercentage');
-            const overallProgressText = $('#overallProgressText');
             
             const statusText = $('#statusText');
             const currentFile = $('#currentFile');
@@ -481,6 +526,7 @@
             const startTime = $('#startTime');
             const etaTime = $('#etaTime');
             const statusMessage = $('#statusMessage');
+            const pageProgressList = $('#pageProgressList');
             const startProcessBtn = $('#startProcessBtn');
             const processActionWrapper = $('#processActionWrapper');
             const processControlWrapper = $('#processControlWrapper');
@@ -491,6 +537,8 @@
             let currentTaskId = null;
             let startTimeMs = null;
             let totalPagesEst = 0;
+            let renderedPages = new Set();
+            let processedPages = new Set();
 
             // Handle upload area click
             uploadArea.click(function () {
@@ -634,6 +682,8 @@
                         currentTaskId = response.task_id;
                         startTimeMs = Date.now();
                         totalPagesEst = 0;
+                        renderedPages.clear();
+                        processedPages.clear();
 
                         // Reset file input for next upload
                         fileInput.val('');
@@ -656,9 +706,9 @@
                         prepPercentage.text('0%');
                         ocrProgressBar.css('width', '0%');
                         ocrPercentage.text('0%');
+                        overallProgressBar.css('width', '0%');
                         overallProgressText.text('0%');
-                        $('#prepStatusLabel').text('1. Preparation (Warmup & Rendering)');
-                        $('#ocrStatusLabel').text('2. OCR Processing');
+                        pageProgressList.html('<div class="text-muted text-center py-4"><i class="fas fa-spinner fa-spin mb-2 d-block"></i>Waiting for document analysis...</div>');
 
                         // Start polling for progress
                         startProgressPolling(currentTaskId);
@@ -678,8 +728,6 @@
 
                 const pollingInterval = setInterval(function () {
                     $.get('/progress/' + taskId, function (data) {
-                        console.log('Progress update:', data);
-
                         // Update UI based on progress
                         updateProgressUI(data);
 
@@ -692,10 +740,8 @@
                             processActionWrapper.hide();
 
                             if (data.status === 'completed') {
-                                // Load results after a short delay
                                 setTimeout(loadResults, 1000);
                             } else if (data.status === 'stopped') {
-                                // Reset UI for stopped status - return to upload state
                                 currentTaskId = null;
                                 progressContainer.hide();
                                 uploadArea.show();
@@ -704,7 +750,6 @@
                             }
                         }
                     }).fail(function () {
-                        // Stop polling if task not found (e.g. server restart)
                         clearInterval(pollingInterval);
                     });
                 }, 1000);
@@ -741,62 +786,35 @@
                 let prepWidth = 0;
                 let ocrWidth = 0;
 
-                const prepStatusLabel = $('#prepStatusLabel');
-                const ocrStatusLabel = $('#ocrStatusLabel');
-
                 if (data.status === 'warmup') {
-                    prepWidth = 10;
-                    ocrWidth = 0;
-                    prepProgressBar.addClass('progress-bar-animated');
-                    prepStatusLabel.html('1. Preparation <span class="badge bg-warning text-dark ms-2">Warming up...</span>');
+                    prepWidth = 5;
                 } else if (data.status === 'rendering') {
                     prepWidth = Math.min(100, data.progress * 2);
-                    ocrWidth = 0;
-                    prepProgressBar.addClass('progress-bar-animated');
-                    ocrProgressBar.removeClass('progress-bar-animated');
-                    prepStatusLabel.html('1. Preparation <span class="badge bg-info text-dark ms-2">Rendering pages...</span>');
                 } else if (data.status === 'running') {
                     prepWidth = 100;
                     ocrWidth = Math.min(100, (data.progress - 50) * 2);
-                    prepProgressBar.removeClass('progress-bar-animated');
-                    ocrProgressBar.addClass('progress-bar-animated');
-                    prepStatusLabel.html('1. Preparation <span class="badge bg-success ms-2">Complete</span>');
-                    ocrStatusLabel.html('2. OCR Processing <span class="badge bg-primary ms-2">Processing...</span>');
                 } else if (data.status === 'completed') {
                     prepWidth = 100;
                     ocrWidth = 100;
-                    prepProgressBar.removeClass('progress-bar-animated');
-                    ocrProgressBar.removeClass('progress-bar-animated');
-                    prepStatusLabel.html('1. Preparation <span class="badge bg-success ms-2">Complete</span>');
-                    ocrStatusLabel.html('2. OCR Processing <span class="badge bg-success ms-2">Complete</span>');
                 } else if (data.status === 'paused') {
-                    // Keep existing widths but stop animation
                     prepWidth = data.progress <= 50 ? data.progress * 2 : 100;
                     ocrWidth = data.progress > 50 ? (data.progress - 50) * 2 : 0;
-                    prepProgressBar.removeClass('progress-bar-animated');
-                    ocrProgressBar.removeClass('progress-bar-animated');
-                    if (data.progress <= 50) {
-                        prepStatusLabel.html('1. Preparation <span class="badge bg-secondary ms-2">Paused</span>');
-                    } else {
-                        ocrStatusLabel.html('2. OCR Processing <span class="badge bg-secondary ms-2">Paused</span>');
-                    }
                 } else if (data.status === 'error') {
-                    prepProgressBar.removeClass('progress-bar-animated').addClass('bg-danger');
-                    ocrProgressBar.removeClass('progress-bar-animated').addClass('bg-danger');
-                    statusMessage.addClass('text-danger fw-bold');
+                    prepProgressBar.addClass('bg-danger');
+                    ocrProgressBar.addClass('bg-danger');
+                    overallProgressBar.addClass('bg-danger');
                 }
 
                 prepProgressBar.css('width', prepWidth + '%');
                 prepPercentage.text(Math.round(prepWidth) + '%');
-                
                 ocrProgressBar.css('width', ocrWidth + '%');
                 ocrPercentage.text(Math.round(ocrWidth) + '%');
-                
+                overallProgressBar.css('width', data.progress + '%');
                 overallProgressText.text(data.progress + '%');
 
                 // Update file info
-                currentFile.text(data.file_name || 'None');
-                pagesProcessed.text(data.current_page + ' / ' + (data.total_pages || '?'));
+                currentFile.text(data.file_name || '-');
+                pagesProcessed.text(data.current_page + ' / ' + (data.total_pages || '?') + ' pages');
 
                 // Update timestamps
                 startTime.text(data.start_time ? new Date(data.start_time).toLocaleString() : '-');
@@ -805,18 +823,13 @@
                 if (data.status === 'running' && data.progress > 0 && startTimeMs) {
                     const elapsedMs = Date.now() - startTimeMs;
                     const elapsedSec = elapsedMs / 1000;
-                    const remainingProgress = 100 - data.progress;
                     const estimatedTotalSec = (elapsedSec / data.progress) * 100;
                     const remainingSec = estimatedTotalSec - elapsedSec;
 
-                    if (remainingSec > 0 && remainingSec < 3600) { // Less than 1 hour
+                    if (remainingSec > 0) {
                         const mins = Math.floor(remainingSec / 60);
                         const secs = Math.floor(remainingSec % 60);
                         etaTime.text(mins + 'm ' + secs + 's');
-                    } else if (remainingSec >= 3600) {
-                        const hours = Math.floor(remainingSec / 3600);
-                        const mins = Math.floor((remainingSec % 3600) / 60);
-                        etaTime.text(hours + 'h ' + mins + 'm');
                     } else {
                         etaTime.text('-');
                     }
@@ -828,6 +841,53 @@
 
                 // Update status message
                 statusMessage.text(data.message || 'Processing...');
+
+                // Update Page-level breakdown
+                if (data.total_pages > 0) {
+                    if (pageProgressList.find('.text-muted').length > 0) {
+                        pageProgressList.empty();
+                    }
+
+                    // Create or update page items
+                    const pageStates = data.page_states || {};
+                    for (let i = 1; i <= data.total_pages; i++) {
+                        let pageItem = $(`#page-item-${i}`);
+                        const state = pageStates[i.toString()] || (i <= data.current_page ? 'completed' : 'pending');
+                        
+                        let dotClass = 'dot-pending';
+                        let statusText = 'Pending';
+                        
+                        if (state === 'running') {
+                            dotClass = 'dot-running';
+                            statusText = 'Processing...';
+                        } else if (state === 'completed') {
+                            dotClass = 'dot-completed';
+                            statusText = 'Completed';
+                        } else if (state === 'error') {
+                            dotClass = 'dot-error';
+                            statusText = 'Error';
+                        }
+
+                        if (pageItem.length === 0) {
+                            pageItem = $(`
+                                <div class="page-item-status" id="page-item-${i}">
+                                    <div>
+                                        <span class="page-dot ${dotClass}"></span>
+                                        <span class="fw-500">Page ${i}</span>
+                                    </div>
+                                    <span class="small text-muted page-state-text">${statusText}</span>
+                                </div>
+                            `);
+                            pageProgressList.append(pageItem);
+                        } else {
+                            const dot = pageItem.find('.page-dot');
+                            if (!dot.hasClass(dotClass)) {
+                                dot.removeClass('dot-pending dot-running dot-completed dot-error').addClass(dotClass);
+                                pageItem.find('.page-state-text').text(statusText);
+                            }
+                        }
+                    }
+                }
             }
 
             function loadResults() {

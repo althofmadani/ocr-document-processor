@@ -186,15 +186,7 @@ class OllamaProvider(OCRProvider):
 
     def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
         """
-        Process a single page image and extract text.
-
-        Args:
-            image_data: Raw image bytes (PNG, JPEG, etc.)
-            prompt: Optional custom prompt for OCR
-            system_prompt: Optional system prompt override for OCR behavior
-
-        Returns:
-            Extracted text content
+        Process a single page image and extract text with retry logic.
         """
         if not self._initialized:
             if not self.initialize():
@@ -209,108 +201,64 @@ class OllamaProvider(OCRProvider):
             except (ValueError, IndexError):
                 pass
 
-        # ALWAYS use the detailed OCR prompt template to ensure high quality extraction
-        # If a prompt was provided (like "Page X:"), we append it to the detailed instructions
         ocr_prompt = self._get_ocr_prompt(page_number)
         if prompt and prompt != f"Page {page_number}:":
             ocr_prompt += f"\n\nContext: {prompt}"
         
-        # Get system prompt - use override, config, or default
         effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
-
-        # Encode image to base64
         img64 = self._encode_image(image_data)
-
-        # Get temperature from config (default 0.1 for deterministic OCR)
         temperature = getattr(self.config, 'temperature', 0.1)
-        
-        # Get max_tokens from config (default 8192 for longer documents)
         max_tokens = getattr(self.config, 'max_tokens', 8192)
 
-        # Check if this is an OpenAI-compatible endpoint
-        if self._is_openai_endpoint():
-            # Use OpenAI-compatible API for cloud endpoints
-            headers = {
-                "Authorization": f"Bearer {self.config.api_key}",
-                "Content-Type": "application/json"
-            }
-
-            # Build messages with system prompt if provided
-            messages = []
-            if effective_system_prompt:
-                messages.append({"role": "system", "content": effective_system_prompt})
-            
-            messages.append({
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": ocr_prompt},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img64}"}},
-                ],
-            })
-
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": temperature
-            }
-
-            url = f"{self.config.base_url}/chat/completions"
-
-            response = requests.post(
-                url,
-                headers=headers,
-                json=payload,
-                timeout=self.config.timeout
-            )
-
-            if response.status_code != 200:
-                raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
-
-            response_data = response.json()
-            return response_data["choices"][0]["message"]["content"]
-
-        else:
-            # Use native Ollama API for local endpoints
-            headers = {
-                "Content-Type": "application/json"
-            }
-
-            # Build messages with system prompt if provided
-            messages = []
-            if effective_system_prompt:
-                messages.append({"role": "system", "content": effective_system_prompt})
-            
-            messages.append({
-                "role": "user",
-                "content": ocr_prompt,
-                "images": [img64]
-            })
-
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "stream": False,
-                "options": {
-                    "temperature": temperature,
-                    "num_predict": max_tokens
+        def _do_request():
+            if self._is_openai_endpoint():
+                headers = {
+                    "Authorization": f"Bearer {self.config.api_key}",
+                    "Content-Type": "application/json"
                 }
-            }
+                messages = []
+                if effective_system_prompt:
+                    messages.append({"role": "system", "content": effective_system_prompt})
+                messages.append({
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": ocr_prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img64}"}},
+                    ],
+                })
+                payload = {
+                    "model": self.model,
+                    "messages": messages,
+                    "max_tokens": max_tokens,
+                    "temperature": temperature
+                }
+                url = f"{self.config.base_url}/chat/completions"
+                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout)
+                if response.status_code != 200:
+                    raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
+                return response.json()["choices"][0]["message"]["content"]
+            else:
+                headers = {"Content-Type": "application/json"}
+                messages = []
+                if effective_system_prompt:
+                    messages.append({"role": "system", "content": effective_system_prompt})
+                messages.append({"role": "user", "content": ocr_prompt, "images": [img64]})
+                payload = {
+                    "model": self.model,
+                    "messages": messages,
+                    "stream": False,
+                    "options": {"temperature": temperature, "num_predict": max_tokens}
+                }
+                url = f"{self.config.base_url}/api/chat"
+                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout)
+                if response.status_code != 200:
+                    raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
+                return response.json()["message"]["content"]
 
-            url = f"{self.config.base_url}/api/chat"
-
-            response = requests.post(
-                url,
-                headers=headers,
-                json=payload,
-                timeout=self.config.timeout
-            )
-
-            if response.status_code != 200:
-                raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
-
-            response_data = response.json()
-            return response_data["message"]["content"]
+        try:
+            return self._with_retry(_do_request)
+        except Exception as e:
+            raise RuntimeError(f"Ollama OCR processing failed after retries: {e}")
 
     def get_available_models(self) -> List[str]:
         """
