@@ -1,0 +1,270 @@
+"""
+Base OCR Provider Abstract Class
+
+This module defines the abstract base class that all OCR providers must implement.
+"""
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import List, Optional, Dict, Any
+from pathlib import Path
+import sys
+
+# Import ProviderConfig from the new config module for backward compatibility
+# This imports the full ProviderConfig with temperature, max_tokens, system_prompt fields
+from config import ProviderConfig as BaseProviderConfig
+
+# Keep local ProviderConfig for backward compatibility
+# This ensures all providers use the same full ProviderConfig from config.py
+ProviderConfig = BaseProviderConfig
+
+
+@dataclass
+class OCRResult:
+    """Result from OCR processing of a single page."""
+    page_number: int
+    text: str
+    confidence: Optional[float] = None
+    model_used: Optional[str] = None
+    processing_time: Optional[float] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class OCRResponse:
+    """Response from OCR processing of a document."""
+    results: List[OCRResult]
+    total_pages: int
+    combined_text: str = ""
+    success: bool = True
+    error_message: Optional[str] = None
+    total_processing_time: Optional[float] = None
+
+
+class OCRProvider(ABC):
+    """
+    Abstract base class for OCR providers.
+    
+    All providers must implement the following methods:
+    - initialize(): Set up the provider connection
+    - process_page(): Process a single page image
+    - process_document(): Process multiple pages
+    - get_available_models(): List available models
+    - is_vision_model(): Check if model supports vision
+    - health_check(): Verify provider connectivity
+    """
+    
+    DEFAULT_BASE_URLS = {
+        'lmstudio': 'http://localhost:1234/v1',
+        'ollama': 'http://localhost:11434',
+        'gemini': 'https://generativelanguage.googleapis.com/v1beta',
+        'cerebras': 'https://api.cerebras.ai/v1',
+    }
+    
+    # Default OCR system prompt for consistent text extraction
+    OCR_SYSTEM_PROMPT = (
+        "You are an OCR (Optical Character Recognition) engine. "
+        "Your ONLY task is to extract text from images. "
+        "Never summarize, analyze, interpret, or explain the content. "
+        "Return ONLY the raw text content exactly as it appears in the image, "
+        "preserving the original formatting, line breaks, and structure."
+    )
+    
+    def __init__(self, config: Optional[ProviderConfig] = None):
+        """
+        Initialize the provider.
+        
+        Args:
+            config: Provider configuration. If None, uses default config.
+        """
+        if config:
+            self.config = config
+            # Apply default base URL if none was provided in config
+            if not self.config.base_url:
+                provider_name = self.__class__.__name__.lower().replace('provider', '')
+                default_base_url = self.DEFAULT_BASE_URLS.get(provider_name, "")
+                self.config.base_url = default_base_url
+            
+            # Apply default API key if none was provided in config
+            if not self.config.api_key:
+                provider_name = self.__class__.__name__.lower().replace('provider', '')
+                default_api_key = self._get_default_api_key(provider_name)
+                self.config.api_key = default_api_key
+        else:
+            # Determine provider name from the class name
+            provider_name = self.__class__.__name__.lower().replace('provider', '')
+            default_base_url = self.DEFAULT_BASE_URLS.get(provider_name, "")
+            
+            # Set default API key based on provider
+            default_api_key = self._get_default_api_key(provider_name)
+            
+            self.config = ProviderConfig(base_url=default_base_url, api_key=default_api_key)
+        
+        self._client = None
+    
+    def _get_default_api_key(self, provider_name: str) -> str:
+        """
+        Get the default API key for a specific provider.
+        
+        Args:
+            provider_name: Name of the provider
+            
+        Returns:
+            Default API key for the provider
+        """
+        default_keys = {
+            'lmstudio': 'lm-studio',
+        }
+        return default_keys.get(provider_name, "")
+    
+    @property
+    def client(self):
+        """Get the provider's client object."""
+        return self._client
+    
+    @abstractmethod
+    def initialize(self) -> bool:
+        """
+        Initialize the provider connection.
+        
+        Returns:
+            True if initialization successful, False otherwise
+        """
+        pass
+    
+    @abstractmethod
+    def process_page(self, image_data: bytes, prompt: str = None, system_prompt: str = None) -> str:
+        """
+        Process a single page image and extract text.
+        
+        Args:
+            image_data: Raw image bytes (PNG, JPEG, etc.)
+            prompt: Optional custom prompt for OCR
+            system_prompt: Optional system prompt override
+            
+        Returns:
+            Extracted text content
+        """
+        pass
+    
+    def process_document(
+        self,
+        page_images: List[bytes],
+        progress_callback=None,
+        prompt: str = None
+    ) -> OCRResponse:
+        """
+        Process multiple page images.
+        
+        Args:
+            page_images: List of image bytes for each page
+            progress_callback: Optional callback for progress updates
+            prompt: Optional custom prompt for OCR
+            
+        Returns:
+            OCRResponse with results for all pages
+        """
+        import time
+        start_time = time.time()
+        results = []
+        
+        total_pages = len(page_images)
+        
+        for idx, image_data in enumerate(page_images):
+            if progress_callback:
+                progress = int((idx / total_pages) * 100)
+                progress_callback(
+                    progress=progress,
+                    current_page=idx + 1,
+                    total_pages=total_pages,
+                    message=f"Processing page {idx + 1} of {total_pages}..."
+                )
+            
+            try:
+                page_start = time.time()
+                text = self.process_page(image_data, prompt)
+                page_time = time.time() - page_start
+                
+                results.append(OCRResult(
+                    page_number=idx + 1,
+                    text=text,
+                    model_used=self.config.model,
+                    processing_time=page_time
+                ))
+            except Exception as e:
+                results.append(OCRResult(
+                    page_number=idx + 1,
+                    text=f"[Error processing page {idx + 1}: {str(e)}]",
+                    model_used=self.config.model
+                ))
+        
+        total_time = time.time() - start_time
+        combined = "\n\n".join(r.text for r in results)
+        
+        return OCRResponse(
+            results=results,
+            total_pages=total_pages,
+            combined_text=combined,
+            success=any(r.text and not r.text.startswith("[Error") for r in results),
+            total_processing_time=total_time
+        )
+    
+    @abstractmethod
+    def get_available_models(self) -> List[str]:
+        """
+        Get list of available models from the provider.
+        
+        Returns:
+            List of model identifiers
+        """
+        pass
+    
+    @abstractmethod
+    def is_vision_model(self, model_id: str) -> bool:
+        """
+        Check if a model supports vision/image input.
+        
+        Args:
+            model_id: Model identifier to check
+            
+        Returns:
+            True if model supports vision, False otherwise
+        """
+        pass
+    
+    @abstractmethod
+    def health_check(self) -> bool:
+        """
+        Check if the provider is accessible and working.
+
+        Returns:
+            True if provider is healthy, False otherwise
+        """
+        pass
+
+    def warmup(self) -> bool:
+        """
+        Warm up the provider by sending a test request.
+        Override in subclasses if needed.
+
+        Returns:
+            True if warmup successful, False otherwise
+        """
+        # Default implementation returns True
+        return True
+
+    def cleanup(self):
+        """Clean up provider resources. Override in subclasses if needed."""
+        if self._client:
+            self._client = None
+    
+    def __enter__(self):
+        """Context manager entry."""
+        self.initialize()
+        return self
+    
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        """Context manager exit."""
+        self.cleanup()
+        return False
+

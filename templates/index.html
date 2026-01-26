@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document OCR Processor</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        /* Dark mode styles */
+        body.dark-mode {
+            background-color: #1a1a2e;
+            color: #e0e0e0;
+        }
+
+        body.dark-mode .upload-area {
+            background-color: #16213e;
+            border-color: #667eea;
+        }
+
+        body.dark-mode .upload-area:hover {
+            background-color: #1f2b4d;
+        }
+
+        body.dark-mode .result-card,
+        body.dark-mode .config-panel {
+            background-color: #16213e;
+            color: #e0e0e0;
+        }
+
+        body.dark-mode .file-preview {
+            background-color: #0f0f23;
+            color: #e0e0e0;
+            border-color: #333;
+        }
+
+        body.dark-mode .form-control,
+        body.dark-mode .form-select {
+            background-color: #0f0f23;
+            border-color: #333;
+            color: #e0e0e0;
+        }
+
+        body.dark-mode .nav-tabs .nav-link {
+            color: #a0a0a0;
+        }
+
+        body.dark-mode .nav-tabs .nav-link.active {
+            color: #667eea;
+        }
+
+        body.dark-mode small,
+        body.dark-mode .text-muted {
+            color: #a0a0a0 !important;
+        }
+
+        body {
+            background-color: #f8f9fa;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 2rem 0;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .upload-area {
+            border: 2px dashed #667eea;
+            border-radius: 10px;
+            padding: 3rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background-color: white;
+        }
+
+        .upload-area:hover {
+            border-color: #764ba2;
+            background-color: #f8f9fa;
+        }
+
+        .upload-area.dragover {
+            border-color: #764ba2;
+            background-color: #f0f1f5;
+        }
+
+        .progress-container {
+            margin-top: 2rem;
+            display: none;
+        }
+
+        .result-card {
+            background-color: white;
+            border-radius: 10px;
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .file-preview {
+            max-height: 300px;
+            overflow-y: auto;
+            border: 1px solid #e9ecef;
+            border-radius: 5px;
+            padding: 1rem;
+            background-color: #f8f9fa;
+            font-family: 'Courier New', monospace;
+            white-space: pre-wrap;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 0.9rem;
+        }
+
+        .status-idle {
+            background-color: #e9ecef;
+            color: #6c757d;
+        }
+
+        .status-uploading {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+
+        .status-running {
+            background-color: #d1ecf1;
+            color: #0c5460;
+        }
+
+        .status-completed {
+            background-color: #d4edda;
+            color: #155724;
+        }
+
+        .status-uploaded {
+            background-color: #cfe2ff;
+            color: #084298;
+        }
+
+        .status-error {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+
+        .config-panel {
+            background-color: white;
+            border-radius: 10px;
+            padding: 1.5rem;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            margin-top: 2rem;
+        }
+
+        .nav-tabs .nav-link {
+            color: #667eea;
+            border: none;
+            border-bottom: 3px solid transparent;
+        }
+
+        .nav-tabs .nav-link.active {
+            color: #764ba2;
+            border-bottom-color: #764ba2;
+            font-weight: bold;
+        }
+
+        .provider-icon {
+            margin-right: 8px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <!-- Toast Container -->
+        <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999;">
+            <div id="liveToast" class="toast align-items-center border-0" role="alert" aria-live="assertive"
+                aria-atomic="true">
+                <div class="d-flex">
+                    <div class="toast-body" id="toastMessage">
+                    </div>
+                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"
+                        aria-label="Close"></button>
+                </div>
+            </div>
+        </div>
+
+        <div class="header text-center">
+            <div class="d-flex justify-content-between align-items-center px-5">
+                <div></div> <!-- Spacer -->
+                <h1 class="display-4">📄 Document OCR Processor</h1>
+                <button class="btn btn-outline-light btn-sm" id="darkModeToggle" title="Toggle Dark Mode">
+                    <i class="fas fa-moon"></i>
+                </button>
+            </div>
+            <p class="lead">Upload PDF files and extract text using advanced OCR technology</p>
+        </div>
+
+        <div class="row">
+            <div class="col-md-8">
+                <!-- Upload Section -->
+                <div class="upload-area" id="uploadArea">
+                    <i class="fas fa-cloud-upload-alt fa-3x mb-3" style="color: #667eea;"></i>
+                    <h4>Drag & Drop PDF Files Here</h4>
+                    <p class="text-muted">or click to browse</p>
+                    <p class="small text-muted">Supports PDF files up to 100MB</p>
+                </div>
+                <input type="file" id="fileInput" accept=".pdf" style="display: none;">
+
+                <!-- Progress Section -->
+                <div class="progress-container" id="progressContainer">
+                    <div class="result-card">
+                        <h4>Processing Status</h4>
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <span id="statusText" class="status-badge status-idle">Idle</span>
+                            <span id="progressPercentage">0%</span>
+                        </div>
+
+                        <div class="progress mb-3">
+                            <div id="progressBar" class="progress-bar" role="progressbar" style="width: 0%"></div>
+                        </div>
+
+                        <div class="row mb-3">
+                            <div class="col-6">
+                                <small class="text-muted">File:</small>
+                                <p id="currentFile" class="mb-0">None</p>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">Pages Processed:</small>
+                                <p id="pagesProcessed" class="mb-0">0 / 0</p>
+                            </div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-6">
+                                <small class="text-muted">Start Time:</small>
+                                <p id="startTime" class="mb-0">-</p>
+                            </div>
+                            <div class="col-6">
+                                <small class="text-muted">Est. Time Remaining:</small>
+                                <p id="etaTime" class="mb-0">-</p>
+                            </div>
+                        </div>
+
+                        <div class="mt-3">
+                            <small class="text-muted">Message:</small>
+                            <p id="statusMessage" class="mb-0">Ready to process PDF files</p>
+                        </div>
+
+                        <div id="processActionWrapper" class="mt-4 text-center" style="display: none;">
+                            <button id="startProcessBtn" class="btn btn-primary btn-lg px-5">
+                                <i class="fas fa-play me-2"></i> Start Processing
+                            </button>
+                        </div>
+
+                        <div id="processControlWrapper" class="mt-4 text-center" style="display: none;">
+                            <button id="pauseResumeBtn" class="btn btn-warning btn-lg px-4 me-2">
+                                <i class="fas fa-pause me-2"></i> Pause
+                            </button>
+                            <button id="stopBtn" class="btn btn-danger btn-lg px-4">
+                                <i class="fas fa-stop me-2"></i> Stop
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Results Section -->
+                <div class="results-container" id="resultsContainer" style="display: none;">
+                    <div class="result-card">
+                        <h4>OCR Results</h4>
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h5 id="resultsTitle">Processed Files</h5>
+                            <button class="btn btn-outline-primary btn-sm" id="refreshResults">
+                                <i class="fas fa-sync-alt"></i> Refresh
+                            </button>
+                        </div>
+
+                        <div id="resultsTabs">
+                            <ul class="nav nav-tabs" id="resultsTab" role="tablist">
+                                <!-- Tab navigation will be added dynamically -->
+                            </ul>
+                            <div class="tab-content mt-3" id="resultsTabContent">
+                                <!-- Tab content will be added dynamically -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <!-- Configuration Panel -->
+                <div class="config-panel">
+                    <h4>Configuration</h4>
+
+                    <div class="mb-3">
+                        <label for="providerSelect" class="form-label">Provider</label>
+                        <select class="form-select" id="providerSelect">
+                            <option value="lmstudio"><i class="provider-icon fas fa-desktop"></i>LM Studio (Local)</option>
+                            <option value="ollama"><i class="provider-icon fas fa-desktop"></i>Ollama (Local/Cloud)</option>
+                            <option value="gemini"><i class="provider-icon fas fa-cloud"></i>Google Gemini (Cloud)</option>
+                            <option value="cerebras"><i class="provider-icon fas fa-cloud"></i>Cerebras (Cloud)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="apiEndpoint" class="form-label">API Endpoint</label>
+                        <input type="text" class="form-control" id="apiEndpoint" value="http://localhost:1234/v1">
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="apiKey" class="form-label">API Key</label>
+                        <input type="password" class="form-control" id="apiKey" value="lm-studio"
+                            placeholder="Enter your API key">
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="modelSelect" class="form-label">Model ID</label>
+                        <div class="input-group">
+                            <select class="form-select" id="modelSelect">
+                                <option value="" disabled selected>Loading models...</option>
+                            </select>
+                            <button class="btn btn-outline-secondary" type="button" id="refreshModels"
+                                title="Refresh available models">
+                                <i class="fas fa-sync-alt"></i>
+                            </button>
+                        </div>
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" id="manualModelEntry">
+                            <label class="form-check-label small" for="manualModelEntry">
+                                Enter manually
+                            </label>
+                        </div>
+                        <input type="text" class="form-control mt-2" id="modelIdFallback" value="qwen3-vl-8b-instruct"
+                            style="display:none;">
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="timeout" class="form-label">Timeout (seconds)</label>
+                        <input type="number" class="form-control" id="timeout" value="300">
+                    </div>
+
+                    <button class="btn btn-primary w-100" id="saveConfig">
+                        <i class="fas fa-save"></i> Save Configuration
+                    </button>
+
+                    <hr>
+
+                    <div class="mt-3">
+                        <h6>Quick Actions</h6>
+                        <button class="btn btn-outline-secondary w-100 mb-2" id="clearResults">
+                            <i class="fas fa-trash"></i> Clear Results
+                        </button>
+                        <button class="btn btn-outline-secondary w-100" id="downloadAll">
+                            <i class="fas fa-download"></i> Download All
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script>
+        $(document).ready(function () {
+            // Toast function
+            function showToast(message, type = 'success') {
+                const toastEl = document.getElementById('liveToast');
+                const toastBody = document.getElementById('toastMessage');
+
+                toastBody.textContent = message;
+                toastEl.className = 'toast align-items-center border-0';
+
+                if (type === 'success') {
+                    toastEl.classList.add('text-bg-success');
+                } else if (type === 'error') {
+                    toastEl.classList.add('text-bg-danger');
+                } else if (type === 'warning') {
+                    toastEl.classList.add('text-bg-warning');
+                } else {
+                    toastEl.classList.add('text-bg-info');
+                }
+
+                const toast = new bootstrap.Toast(toastEl, { delay: 3000 });
+                toast.show();
+            }
+
+            // Dark mode toggle
+            const darkModeToggle = $('#darkModeToggle');
+            const darkModeIcon = darkModeToggle.find('i');
+
+            // Check for saved preference
+            if (localStorage.getItem('darkMode') === 'true') {
+                $('body').addClass('dark-mode');
+                darkModeIcon.removeClass('fa-moon').addClass('fa-sun');
+            }
+
+            darkModeToggle.click(function () {
+                $('body').toggleClass('dark-mode');
+                const isDark = $('body').hasClass('dark-mode');
+                localStorage.setItem('darkMode', isDark);
+
+                if (isDark) {
+                    darkModeIcon.removeClass('fa-moon').addClass('fa-sun');
+                    showToast('Dark mode enabled', 'info');
+                } else {
+                    darkModeIcon.removeClass('fa-sun').addClass('fa-moon');
+                    showToast('Light mode enabled', 'info');
+                }
+            });
+
+            // File upload functionality
+            const uploadArea = $('#uploadArea');
+            const fileInput = $('#fileInput');
+            const progressContainer = $('#progressContainer');
+            const resultsContainer = $('#resultsContainer');
+            const progressBar = $('#progressBar');
+            const progressPercentage = $('#progressPercentage');
+            const statusText = $('#statusText');
+            const currentFile = $('#currentFile');
+            const pagesProcessed = $('#pagesProcessed');
+            const startTime = $('#startTime');
+            const etaTime = $('#etaTime');
+            const statusMessage = $('#statusMessage');
+            const startProcessBtn = $('#startProcessBtn');
+            const processActionWrapper = $('#processActionWrapper');
+            const processControlWrapper = $('#processControlWrapper');
+            const pauseResumeBtn = $('#pauseResumeBtn');
+            const stopBtn = $('#stopBtn');
+            const providerSelect = $('#providerSelect');
+
+            let currentTaskId = null;
+            let startTimeMs = null;
+            let totalPagesEst = 0;
+
+            // Handle upload area click
+            uploadArea.click(function () {
+                fileInput.click();
+            });
+
+            // Handle file selection
+            fileInput.change(function (e) {
+                const file = e.target.files[0];
+                if (file) {
+                    uploadFile(file);
+                }
+            });
+
+            // Handle drag and drop
+            uploadArea.on('dragover', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                uploadArea.addClass('dragover');
+            });
+
+            uploadArea.on('dragleave', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                uploadArea.removeClass('dragover');
+            });
+
+            uploadArea.on('drop', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                uploadArea.removeClass('dragover');
+
+                const files = e.originalEvent.dataTransfer.files;
+                if (files.length > 0) {
+                    uploadFile(files[0]);
+                }
+            });
+
+            // Start processing button action
+            startProcessBtn.click(function () {
+                if (!currentTaskId) return;
+
+                startProcessBtn.prop('disabled', true);
+                startProcessBtn.html('<i class="fas fa-spinner fa-spin me-2"></i> Initializing...');
+
+                // Get current config from UI
+                let modelId;
+                if ($('#manualModelEntry').is(':checked')) {
+                    modelId = $('#modelIdFallback').val();
+                } else {
+                    modelId = $('#modelSelect').val();
+                }
+
+                // Get the selected provider
+                const selectedProvider = $('#providerSelect').val();
+
+                const config = {
+                    selected_provider: selectedProvider,
+                    [`${selectedProvider}_base_url`]: $('#apiEndpoint').val(),
+                    [`${selectedProvider}_api_key`]: $('#apiKey').val(),
+                    qwen_vl_model: modelId,
+                    timeout: $('#timeout').val()
+                };
+
+                $.ajax({
+                    url: '/process/' + currentTaskId,
+                    type: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify(config),
+                    success: function (response) {
+                        console.log('Processing started:', response);
+                        processActionWrapper.hide();
+                        processControlWrapper.show();
+                        startTimeMs = Date.now();
+                        showToast('OCR processing started', 'success');
+                    },
+                    error: function (xhr, status, error) {
+                        console.error('Processing error:', error);
+                        showToast('Error starting process: ' + (xhr.responseJSON?.error || error), 'error');
+                        startProcessBtn.prop('disabled', false);
+                        startProcessBtn.html('<i class="fas fa-play me-2"></i> Start Processing');
+                    }
+                });
+            });
+
+            // Pause/Resume button action
+            pauseResumeBtn.click(function () {
+                if (!currentTaskId) return;
+
+                const isPaused = pauseResumeBtn.text().includes('Resume');
+                const url = isPaused ? '/resume/' + currentTaskId : '/pause/' + currentTaskId;
+                const action = isPaused ? 'resumed' : 'paused';
+
+                $.post(url, function (response) {
+                    console.log('Task pause/resume toggled:', response);
+                    showToast('Processing ' + action, 'info');
+                }).fail(function (xhr) {
+                    showToast('Error: ' + (xhr.responseJSON?.error || 'Unknown error'), 'error');
+                });
+            });
+
+            // Stop button action
+            stopBtn.click(function () {
+                if (!currentTaskId) return;
+                if (!confirm('Are you sure you want to stop the OCR process?')) return;
+
+                $.post('/stop/' + currentTaskId, function (response) {
+                    console.log('Stop request sent:', response);
+                    stopBtn.prop('disabled', true);
+                    stopBtn.html('<i class="fas fa-spinner fa-spin me-2"></i> Stopping...');
+                    showToast('Processing stopped', 'warning');
+                }).fail(function (xhr) {
+                    showToast('Error: ' + (xhr.responseJSON?.error || 'Unknown error'), 'error');
+                });
+            });
+
+            // Manual Model Entry Toggle
+            $('#manualModelEntry').change(function () {
+                if (this.checked) {
+                    $('#modelSelect').parent().hide();
+                    $('#modelIdFallback').show();
+                } else {
+                    $('#modelSelect').parent().show();
+                    $('#modelIdFallback').hide();
+                }
+            });
+
+            function uploadFile(file) {
+                const formData = new FormData();
+                formData.append('file', file);
+
+                $.ajax({
+                    url: '/upload',
+                    type: 'POST',
+                    data: formData,
+                    processData: false,
+                    contentType: false,
+                    success: function (response) {
+                        console.log('Upload successful:', response);
+                        currentTaskId = response.task_id;
+                        startTimeMs = Date.now();
+                        totalPagesEst = 0;
+
+                        // Reset file input for next upload
+                        fileInput.val('');
+
+                        uploadArea.hide();
+                        progressContainer.show();
+                        resultsContainer.hide();
+
+                        // Show start process button
+                        processActionWrapper.show();
+                        startProcessBtn.prop('disabled', false);
+                        startProcessBtn.html('<i class="fas fa-play me-2"></i> Start Processing');
+
+                        statusMessage.text('File uploaded successfully. Ready to process.');
+                        showToast('File uploaded: ' + file.name, 'success');
+
+                        // Start polling for progress
+                        startProgressPolling(currentTaskId);
+                    },
+                    error: function (xhr, status, error) {
+                        console.error('Upload error:', error);
+                        showToast('Error uploading file: ' + (xhr.responseJSON?.error || error), 'error');
+                    }
+                });
+            }
+
+            function startProgressPolling(taskId) {
+                if (!taskId) return;
+
+                // Clear any existing polling
+                if (window.pollingTimer) clearInterval(window.pollingTimer);
+
+                const pollingInterval = setInterval(function () {
+                    $.get('/progress/' + taskId, function (data) {
+                        console.log('Progress update:', data);
+
+                        // Update UI based on progress
+                        updateProgressUI(data);
+
+                        // If processing is complete or error, stop polling
+                        if (data.status === 'completed' || data.status === 'error' || data.status === 'stopped') {
+                            clearInterval(pollingInterval);
+                            window.pollingTimer = null;
+
+                            processControlWrapper.hide();
+
+                            if (data.status === 'completed') {
+                                // Load results after a short delay
+                                setTimeout(loadResults, 1000);
+                            }
+                        }
+                    }).fail(function () {
+                        // Stop polling if task not found (e.g. server restart)
+                        clearInterval(pollingInterval);
+                    });
+                }, 1000);
+
+                window.pollingTimer = pollingInterval;
+            }
+
+            function updateProgressUI(data) {
+                // Update status badge
+                statusText.removeClass('status-idle status-uploading status-running status-completed status-error status-uploaded');
+                statusText.addClass('status-' + data.status);
+                statusText.text(data.status.charAt(0).toUpperCase() + data.status.slice(1));
+
+                // Process Action Wrapper visibility
+                if (data.status === 'uploaded') {
+                    processActionWrapper.show();
+                    processControlWrapper.hide();
+                } else if (data.status === 'running') {
+                    processActionWrapper.hide();
+                    processControlWrapper.show();
+                    pauseResumeBtn.html('<i class="fas fa-pause me-2"></i> Pause');
+                    pauseResumeBtn.removeClass('btn-success').addClass('btn-warning');
+                } else if (data.status === 'paused') {
+                    processActionWrapper.hide();
+                    processControlWrapper.show();
+                    pauseResumeBtn.html('<i class="fas fa-play me-2"></i> Resume');
+                    pauseResumeBtn.removeClass('btn-warning').addClass('btn-success');
+                } else {
+                    processActionWrapper.hide();
+                    processControlWrapper.hide();
+                }
+
+                // Update progress bar
+                progressBar.width(data.progress + '%');
+                progressBar.attr('aria-valuenow', data.progress);
+                progressPercentage.text(data.progress + '%');
+
+                // Update file info
+                currentFile.text(data.file_name || 'None');
+                pagesProcessed.text(data.current_page + ' / ' + (data.total_pages || '?'));
+
+                // Update timestamps
+                startTime.text(data.start_time ? new Date(data.start_time).toLocaleString() : '-');
+
+                // Calculate and display ETA
+                if (data.status === 'running' && data.progress > 0 && startTimeMs) {
+                    const elapsedMs = Date.now() - startTimeMs;
+                    const elapsedSec = elapsedMs / 1000;
+                    const remainingProgress = 100 - data.progress;
+                    const estimatedTotalSec = (elapsedSec / data.progress) * 100;
+                    const remainingSec = estimatedTotalSec - elapsedSec;
+
+                    if (remainingSec > 0 && remainingSec < 3600) { // Less than 1 hour
+                        const mins = Math.floor(remainingSec / 60);
+                        const secs = Math.floor(remainingSec % 60);
+                        etaTime.text(mins + 'm ' + secs + 's');
+                    } else if (remainingSec >= 3600) {
+                        const hours = Math.floor(remainingSec / 3600);
+                        const mins = Math.floor((remainingSec % 3600) / 60);
+                        etaTime.text(hours + 'h ' + mins + 'm');
+                    } else {
+                        etaTime.text('-');
+                    }
+                } else if (data.status === 'completed') {
+                    etaTime.text('Done!');
+                } else {
+                    etaTime.text('-');
+                }
+
+                // Update status message
+                statusMessage.text(data.message || 'Processing...');
+            }
+
+            function loadResults() {
+                $.get('/results', function (data) {
+                    if (data.error) {
+                        console.error('Error loading results:', data.error);
+                        return;
+                    }
+
+                    console.log('Results loaded:', data);
+
+                    if (data.total_files > 0) {
+                        // Show results container
+                        progressContainer.hide();
+                        resultsContainer.show();
+
+                        // Wait, show upload area again for next file
+                        uploadArea.show();
+                        showToast('OCR completed! ' + data.total_files + ' file(s) generated', 'success');
+                    } else {
+                        // If no results, maybe we just cleared them
+                        resultsContainer.hide();
+                        uploadArea.show();
+                        return;
+                    }
+
+                    // Update results title
+                    $('#resultsTitle').text(`Processed Files (${data.total_files})`);
+
+                    // Clear existing tabs
+                    const tabNav = $('#resultsTab');
+                    const tabContent = $('#resultsTabContent');
+                    tabNav.empty();
+                    tabContent.empty();
+
+                    // Add tabs for each file
+                    data.files.forEach((file, index) => {
+                        const fileName = file.name;
+                        const tabId = `tab-${index}`;
+
+                        // Create tab navigation
+                        const tabNavItem = $(`
+                            <li class="nav-item" role="presentation">
+                                <button class="nav-link ${index === 0 ? 'active' : ''}"
+                                        id="${tabId}-tab"
+                                        data-bs-toggle="tab"
+                                        data-bs-target="#${tabId}"
+                                        type="button"
+                                        role="tab"
+                                        aria-controls="${tabId}"
+                                        aria-selected="${index === 0}">
+                                    ${fileName}
+                                </button>
+                            </li>
+                        `);
+                        tabNav.append(tabNavItem);
+
+                        // Create tab content
+                        const tabPane = $(`
+                            <div class="tab-pane fade ${index === 0 ? 'show active' : ''}"
+                                 id="${tabId}"
+                                 role="tabpanel"
+                                 aria-labelledby="${tabId}-tab">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
+                                    <h6>${fileName} (${(file.size / 1024).toFixed(2)} KB)</h6>
+                                    <button class="btn btn-sm btn-outline-primary download-btn"
+                                            data-filename="${fileName}">
+                                        <i class="fas fa-download"></i> Download
+                                    </button>
+                                </div>
+                                <div class="file-preview">${file.content}</div>
+                            </div>
+                        `);
+                        tabContent.append(tabPane);
+                    });
+
+                    // Set up download buttons
+                    $('.download-btn').click(function () {
+                        const fileName = $(this).data('filename');
+                        window.location.href = `/download/${fileName}`;
+                    });
+
+                }).fail(function (xhr, status, error) {
+                    console.error('Error loading results:', error);
+                    statusMessage.text('Error loading results: ' + (xhr.responseJSON?.error || error));
+                    showToast('Error loading results', 'error');
+                });
+            }
+
+            // Load Models
+            function loadModels(selectedModel = null) {
+                const selectedProvider = $('#providerSelect').val();
+                const apiEndpoint = $('#apiEndpoint').val();
+                const apiKey = $('#apiKey').val();
+                const selectInfo = $('#modelSelect option:selected').text();
+                $('#modelSelect').html('<option disabled selected>Loading models...</option>');
+
+                // Send current UI values for base URL and API key
+                const params = new URLSearchParams({
+                    provider: selectedProvider,
+                    base_url: apiEndpoint,
+                    api_key: apiKey
+                });
+
+                $.get(`/models?${params.toString()}`, function (models) {
+                    const select = $('#modelSelect');
+                    select.empty();
+
+                    if (models.length === 0) {
+                        select.append('<option disabled selected>No models found - check configuration</option>');
+                        return;
+                    }
+
+                    models.forEach(model => {
+                        const icon = '👁️ '; // All models are now vision models
+                        const text = `${icon}${model.id}`;
+                        const option = $('<option>').val(model.id).text(text);
+
+                        // All models are vision models, so highlight them all
+                        option.css('font-weight', 'bold');
+
+                        select.append(option);
+                    });
+
+                    // Select config model if present
+                    if (selectedModel && models.some(m => m.id === selectedModel)) {
+                        select.val(selectedModel);
+                    } else if (models.length > 0) {
+                        // Select the first model since all are vision models
+                        select.val(models[0].id);
+                    }
+                }).fail(function (xhr) {
+                    $('#modelSelect').html('<option disabled selected>Error loading models</option>');
+                    console.error('Error loading models:', xhr);
+                    showToast('Error loading models: ' + (xhr.responseJSON?.error || 'Network error'), 'error');
+                });
+            }
+
+            // Load configuration
+            function loadConfig() {
+                $.get('/config', function (data) {
+                    // Set the selected provider
+                    const selectedProvider = data.selected_provider || 'lmstudio';
+                    $('#providerSelect').val(selectedProvider);
+
+                    // Set the API endpoint and key based on the selected provider
+                    const baseUrlKey = `${selectedProvider}_base_url`;
+                    const apiKeyKey = `${selectedProvider}_api_key`;
+
+                    $('#apiEndpoint').val(data[baseUrlKey] || data.lmstudio_base_url);
+                    $('#apiKey').val(data[apiKeyKey] || data.lmstudio_api_key);
+                    $('#timeout').val(data.timeout);
+                    $('#modelIdFallback').val(data.qwen_vl_model);
+
+                    // Load models and then select the configured one
+                    loadModels(data.qwen_vl_model);
+                }).fail(function (xhr) {
+                    console.error('Error loading configuration:', xhr);
+                    showToast('Error loading configuration: ' + (xhr.responseJSON?.error || 'Network error'), 'error');
+                });
+            }
+
+            // Save configuration
+            $('#saveConfig').click(function () {
+                let modelId;
+                if ($('#manualModelEntry').is(':checked')) {
+                    modelId = $('#modelIdFallback').val();
+                } else {
+                    modelId = $('#modelSelect').val();
+                }
+
+                // Get the selected provider
+                const selectedProvider = $('#providerSelect').val();
+
+                // Build config object with provider-specific settings
+                const config = {
+                    selected_provider: selectedProvider,
+                    [`${selectedProvider}_base_url`]: $('#apiEndpoint').val(),
+                    [`${selectedProvider}_api_key`]: $('#apiKey').val(),
+                    qwen_vl_model: modelId,
+                    timeout: $('#timeout').val()
+                };
+
+                $.ajax({
+                    url: '/config',
+                    type: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify(config),
+                    success: function () {
+                        showToast('Configuration saved successfully!', 'success');
+                        // Refresh models if endpoint changed
+                        loadModels(modelId);
+                    },
+                    error: function (xhr, status, error) {
+                        console.error('Error saving config:', error);
+                        showToast('Error saving configuration: ' + (xhr.responseJSON?.error || error), 'error');
+                    }
+                });
+            });
+
+            // Refresh results
+            $('#refreshResults').click(loadResults);
+
+            // Refresh models
+            $('#refreshModels').click(function () {
+                loadModels($('#modelSelect').val());
+            });
+
+            // Clear results
+            $('#clearResults').click(function () {
+                if (confirm('Are you sure you want to clear all OCR results?')) {
+                    $.post('/results/clear', function (response) {
+                        showToast('Results cleared!', 'success');
+                        loadResults();
+                        // Hide results container since it's empty
+                        resultsContainer.hide();
+                    }).fail(function (xhr) {
+                        showToast('Error clearing results: ' + (xhr.responseJSON?.error || 'Unknown error'), 'error');
+                    });
+                }
+            });
+
+            // Download all
+            $('#downloadAll').click(function () {
+                window.location.href = '/results/download_all';
+            });
+
+            // Load initial configuration
+            loadConfig();
+
+            // Check if there are existing results on page load
+            loadResults();
+
+            // Auto-update API endpoint based on provider selection
+            $('#providerSelect').change(function () {
+                const selectedProvider = $(this).val();
+
+                // Define default base URLs for each provider
+                // Note: For Ollama, both local and cloud use the same provider
+                // Users can manually enter cloud URLs like https://cloud.ollama.ai
+                const providerBaseUrls = {
+                    'lmstudio': 'http://localhost:1234/v1',
+                    'ollama': 'http://localhost:11434',
+                    'gemini': 'https://generativelanguage.googleapis.com/v1beta',
+                    'cerebras': 'https://api.cerebras.ai/v1'
+                };
+
+                // Define default API keys for each provider
+                const providerApiKeys = {
+                    'lmstudio': 'lm-studio',
+                    'ollama': '', // Ollama typically doesn't require an API key (local or cloud)
+                    'gemini': '', // User needs to provide their own Gemini API key
+                    'cerebras': '' // User needs to provide their own Cerebras API key
+                };
+
+                // Update API endpoint if defined for this provider
+                if (providerBaseUrls[selectedProvider]) {
+                    $('#apiEndpoint').val(providerBaseUrls[selectedProvider]);
+                }
+
+                // Update API key if needed
+                if (providerApiKeys[selectedProvider] !== undefined) {
+                    // Only update if the field is empty or contains default value
+                    const currentApiKey = $('#apiKey').val();
+                    if (!currentApiKey || currentApiKey === 'lm-studio') {
+                        $('#apiKey').val(providerApiKeys[selectedProvider]);
+                    }
+                }
+
+                // Update model selection to reflect provider-specific models
+                // This will trigger the model loading
+                loadModels();
+            });
+        });
+    </script>
+</body>
+
+</html>
