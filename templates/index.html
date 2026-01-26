@@ -619,16 +619,24 @@
                         // Update UI based on progress
                         updateProgressUI(data);
 
-                        // If processing is complete or error, stop polling
+                        // If processing is complete, error, or stopped, stop polling and reset UI
                         if (data.status === 'completed' || data.status === 'error' || data.status === 'stopped') {
                             clearInterval(pollingInterval);
                             window.pollingTimer = null;
 
                             processControlWrapper.hide();
+                            processActionWrapper.hide();
 
                             if (data.status === 'completed') {
                                 // Load results after a short delay
                                 setTimeout(loadResults, 1000);
+                            } else if (data.status === 'stopped') {
+                                // Reset UI for stopped status - return to upload state
+                                currentTaskId = null;
+                                progressContainer.hide();
+                                uploadArea.show();
+                                resultsContainer.hide();
+                                showToast('Processing stopped by user', 'warning');
                             }
                         }
                     }).fail(function () {
@@ -850,11 +858,15 @@
                     $('#providerSelect').val(selectedProvider);
 
                     // Set the API endpoint and key based on the selected provider
+                    // First check localStorage for saved values, then fall back to server config
+                    const savedEndpoint = loadApiEndpoint(selectedProvider);
+                    const savedApiKey = loadApiKey(selectedProvider);
+                    
                     const baseUrlKey = `${selectedProvider}_base_url`;
                     const apiKeyKey = `${selectedProvider}_api_key`;
 
-                    $('#apiEndpoint').val(data[baseUrlKey] || data.lmstudio_base_url);
-                    $('#apiKey').val(data[apiKeyKey] || data.lmstudio_api_key);
+                    $('#apiEndpoint').val(savedEndpoint || data[baseUrlKey] || data.lmstudio_base_url);
+                    $('#apiKey').val(savedApiKey || data[apiKeyKey] || data.lmstudio_api_key);
                     $('#timeout').val(data.timeout);
                     $('#modelIdFallback').val(data.qwen_vl_model);
 
@@ -931,6 +943,39 @@
                 window.location.href = '/results/download_all';
             });
 
+            // API Key persistence functions
+            function saveApiKey(provider, apiKey) {
+                localStorage.setItem('ocr_apiKey_' + provider, apiKey);
+            }
+
+            function loadApiKey(provider) {
+                return localStorage.getItem('ocr_apiKey_' + provider);
+            }
+
+            function saveApiEndpoint(provider, endpoint) {
+                localStorage.setItem('ocr_apiEndpoint_' + provider, endpoint);
+            }
+
+            function loadApiEndpoint(provider) {
+                return localStorage.getItem('ocr_apiEndpoint_' + provider);
+            }
+
+            // Auto-save API key when user types
+            $('#apiKey').on('input', function () {
+                const provider = $('#providerSelect').val();
+                if (provider) {
+                    saveApiKey(provider, $(this).val());
+                }
+            });
+
+            // Auto-save API endpoint when user types
+            $('#apiEndpoint').on('input', function () {
+                const provider = $('#providerSelect').val();
+                if (provider) {
+                    saveApiEndpoint(provider, $(this).val());
+                }
+            });
+
             // Load initial configuration
             loadConfig();
 
@@ -959,18 +1004,21 @@
                     'cerebras': '' // User needs to provide their own Cerebras API key
                 };
 
-                // Update API endpoint if defined for this provider
-                if (providerBaseUrls[selectedProvider]) {
+                // Check localStorage for saved values first
+                const savedEndpoint = loadApiEndpoint(selectedProvider);
+                const savedApiKey = loadApiKey(selectedProvider);
+
+                // Use saved values if available, otherwise use defaults
+                if (savedEndpoint) {
+                    $('#apiEndpoint').val(savedEndpoint);
+                } else if (providerBaseUrls[selectedProvider]) {
                     $('#apiEndpoint').val(providerBaseUrls[selectedProvider]);
                 }
 
-                // Update API key if needed
-                if (providerApiKeys[selectedProvider] !== undefined) {
-                    // Only update if the field is empty or contains default value
-                    const currentApiKey = $('#apiKey').val();
-                    if (!currentApiKey || currentApiKey === 'lm-studio') {
-                        $('#apiKey').val(providerApiKeys[selectedProvider]);
-                    }
+                if (savedApiKey) {
+                    $('#apiKey').val(savedApiKey);
+                } else if (providerApiKeys[selectedProvider] !== undefined) {
+                    $('#apiKey').val(providerApiKeys[selectedProvider]);
                 }
 
                 // Update model selection to reflect provider-specific models
