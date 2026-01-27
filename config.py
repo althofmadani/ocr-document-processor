@@ -14,6 +14,11 @@ from typing import Any, Dict, Optional
 from dataclasses import dataclass, field, asdict
 from enum import Enum
 
+from constants import (
+    CLEANUP_INTERVAL_SECONDS,
+    DEFAULT_TASK_TIMEOUT_MINUTES
+)
+
 
 class Environment(Enum):
     """Application environment types."""
@@ -125,28 +130,41 @@ class FlaskConfig:
         }
 
 
+from constants import (
+    DEFAULT_MAX_IMAGE_SIZE as CONST_DEFAULT_MAX_IMAGE_SIZE,
+    MAX_WORKERS_DEFAULT as CONST_MAX_WORKERS_DEFAULT,
+    TASK_TIMEOUT_MINUTES as CONST_TASK_TIMEOUT_MINUTES,
+    ZIP_CLEANUP_HOURS as CONST_ZIP_CLEANUP_HOURS
+)
+
+# Use the constants with aliases to avoid conflicts
+DEFAULT_MAX_IMAGE_SIZE = CONST_DEFAULT_MAX_IMAGE_SIZE
+MAX_WORKERS_DEFAULT = CONST_MAX_WORKERS_DEFAULT
+TASK_TIMEOUT_MINUTES = CONST_TASK_TIMEOUT_MINUTES
+ZIP_CLEANUP_HOURS = CONST_ZIP_CLEANUP_HOURS
+
 @dataclass
 class OCRConfig:
     """OCR processing configuration."""
     # Image processing - OPTIMIZED FOR SPEED
     image_scale: float = 1.0  # Rendering scale (1.0 = 72 DPI, 2.0 = 144 DPI)
-    image_max_size: int = 1024  # Max dimension (reduced from 2048 for speed)
+    image_max_size: int = DEFAULT_MAX_IMAGE_SIZE  # Max dimension (reduced from 2048 for speed)
     image_quality: int = 75  # Compression quality (reduced from 85 for speed)
     compression_threshold_bytes: int = 200000  # 200KB threshold for compression
-    
+
     # Parallel processing settings
-    max_workers: int = 4  # Number of parallel workers for page processing
+    max_workers: int = MAX_WORKERS_DEFAULT  # Number of parallel workers for page processing
     parallel_processing: bool = False  # Enable/disable parallel processing (sequential is default)
-    
+
     # Retry settings
     max_retries: int = 3
     retry_min_wait: float = 2.0
     retry_max_wait: float = 10.0
-    
+
     # Task management
-    task_timeout_minutes: int = 30
-    zip_cleanup_hours: int = 1
-    
+    task_timeout_minutes: int = TASK_TIMEOUT_MINUTES
+    zip_cleanup_hours: int = ZIP_CLEANUP_HOURS
+
     # Output settings
     output_directory: str = "ocr_output"
     
@@ -310,7 +328,8 @@ class AppConfig:
             
             return config
         except Exception as e:
-            print(f"Error loading config from {config_path}: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Error loading config from {config_path}: {e}")
             return config
     
     def to_file(self, config_path: Optional[str] = None) -> None:
@@ -337,7 +356,8 @@ class AppConfig:
             with open(path, 'w', encoding='utf-8') as f:
                 json.dump(config_dict, f, indent=4)
         except Exception as e:
-            print(f"Error saving config to {path}: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Error saving config to {path}: {e}")
     
     def get_provider_config(self, provider_name: str) -> Optional[ProviderConfig]:
         """Get configuration for a specific provider."""

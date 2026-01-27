@@ -242,7 +242,8 @@ class OllamaProvider(OCRProvider):
                 response = requests.get(url, headers={"Content-Type": "application/json"}, timeout=self.config.timeout)
 
                 if response.status_code != 200:
-                    print(f"Error fetching models from Ollama: {response.status_code} - {response.text}")
+                    logger = get_logger(__name__)
+                    logger.error(f"Error fetching models from Ollama: {response.status_code} - {response.text}")
                     return []
 
                 response_data = response.json()
@@ -259,7 +260,8 @@ class OllamaProvider(OCRProvider):
 
             return model_infos
         except Exception as e:
-            print(f"Error fetching models from Ollama: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Error fetching models from Ollama: {e}")
             return []
 
     def is_vision_model(self, model_id: str) -> bool:
@@ -291,7 +293,8 @@ class OllamaProvider(OCRProvider):
                 response = requests.get(f"{self.config.base_url}/api/tags", timeout=min(self.config.timeout, 30))
                 return response.status_code in [200, 401]
         except Exception as e:
-            print(f"Ollama health check failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Ollama health check failed: {e}")
             return False
 
     def warmup(self) -> bool:
@@ -315,7 +318,8 @@ class OllamaProvider(OCRProvider):
                 response = requests.post(url, headers=headers, json=payload, timeout=min(self.config.timeout, 30))
                 return response.status_code == 200
         except Exception as e:
-            print(f"Ollama warmup failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Ollama warmup failed: {e}")
             return False
 
     def get_best_vision_model(self, fallback: Optional[str] = None) -> str:
@@ -332,9 +336,11 @@ class OllamaProvider(OCRProvider):
         vision_models = [mi.id for mi in model_infos if mi.is_vision]
 
         if vision_models:
-            print(f"Found vision models: {vision_models[:5]}")
+            logger = get_logger(__name__)
+            logger.info(f"Found vision models: {vision_models[:5]}")
             return vision_models[0]
 
-        print("No auto-detected vision models found. Using fallback.")
+        logger = get_logger(__name__)
+        logger.info("No auto-detected vision models found. Using fallback.")
         return fallback or self.model
 

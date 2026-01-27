@@ -91,7 +91,8 @@ class CerebrasProvider(OCRProvider):
             )
             return self.health_check()
         except Exception as e:
-            print(f"Failed to initialize Cerebras client: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Failed to initialize Cerebras client: {e}")
             return False
     
     def _get_ocr_prompt(self, page_number: int) -> str:
@@ -177,7 +178,8 @@ class CerebrasProvider(OCRProvider):
                         response = self._client.models.list()
                         model_names = [model.id for model in response.data]
                     except Exception as e:
-                        print(f"Error fetching models from Cerebras: {e}")
+                        logger = get_logger(__name__)
+                        logger.error(f"Error fetching models from Cerebras: {e}")
                         model_names = FALLBACK_MODELS.get('cerebras', [])
 
         # Convert to ModelInfo objects with vision detection
@@ -221,7 +223,8 @@ class CerebrasProvider(OCRProvider):
         vision_models = [mi.id for mi in model_infos if mi.is_vision]
 
         if vision_models:
-            print(f"Found vision models: {vision_models[:5]}")
+            logger = get_logger(__name__)
+            logger.info(f"Found vision models: {vision_models[:5]}")
             # Prefer known good vision models
             preferred_order = ['llama3.2-11b-vision', 'qwen-vl', 'llava']
             for pref in preferred_order:
@@ -230,7 +233,8 @@ class CerebrasProvider(OCRProvider):
                         return vm
             return vision_models[0]
 
-        print("No auto-detected vision models found. Using fallback.")
+        logger = get_logger(__name__)
+        logger.info("No auto-detected vision models found. Using fallback.")
         return fallback or self.model
 
     def health_check(self) -> bool:
@@ -248,6 +252,7 @@ class CerebrasProvider(OCRProvider):
             self._client.models.list()
             return True
         except Exception as e:
-            print(f"Cerebras health check failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Cerebras health check failed: {e}")
             return False
 

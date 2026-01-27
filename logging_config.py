@@ -164,7 +164,8 @@ def _create_handler(config: LogHandlerConfig,
     elif handler_type == "rotating_file":
         return _create_rotating_file_handler(config, log_config)
     else:
-        print(f"Unknown handler type: {handler_type}")
+        logger = get_logger(__name__)
+        logger.error(f"Unknown handler type: {handler_type}")
         return None
 
 

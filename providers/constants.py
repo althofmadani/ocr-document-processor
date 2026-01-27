@@ -31,6 +31,7 @@ VISION_KEYWORDS = [
 
     # Mistral models - Vision capable models
     'mistral-large', 'mistral-large-2', 'pixtral', 'pixtral-12b',
+    'ministral', 'ministral-3',
 
     # Other vision models
     'llava', 'llava-next', 'llava-v1.6', 'bakllava', 'llava-phi', 'llava-llama3',

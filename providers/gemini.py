@@ -177,13 +177,16 @@ class GeminiProvider(OCRProvider):
                 model_list = client.list_models()
                 for _ in model_list:
                     break  # Just need to start iteration to test connectivity
-                print("[Gemini] Client initialized and verified connectivity")
+                logger = get_logger(__name__)
+                logger.info("[Gemini] Client initialized and verified connectivity")
             except Exception as list_error:
-                print(f"[Gemini] Client initialized (API verify: {list_error})")
+                logger = get_logger(__name__)
+                logger.info(f"[Gemini] Client initialized (API verify: {list_error})")
 
             return True
         except Exception as e:
-            print(f"[Gemini] Initialization failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"[Gemini] Initialization failed: {e}")
             return False
     
     def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None) -> str:
@@ -286,7 +289,8 @@ class GeminiProvider(OCRProvider):
 
         if not has_api_key:
             # No valid API key - return known vision models as fallback (no network call)
-            print("[Gemini] No valid API key configured - using fallback model list")
+            logger = get_logger(__name__)
+            logger.warning("[Gemini] No valid API key configured - using fallback model list")
             model_names = FALLBACK_MODELS.get('gemini', [])
         else:
             try:
@@ -309,10 +313,12 @@ class GeminiProvider(OCRProvider):
                         else:
                             model_names.append(name)
 
-                print(f"[Gemini] Retrieved {len(model_names)} models from API")
+                logger = get_logger(__name__)
+                logger.info(f"[Gemini] Retrieved {len(model_names)} models from API")
 
             except Exception as e:
-                print(f"[Gemini] Error fetching models from Gemini API: {e}")
+                logger = get_logger(__name__)
+                logger.error(f"[Gemini] Error fetching models from Gemini API: {e}")
                 model_names = FALLBACK_MODELS.get('gemini', [])
 
         # Convert to ModelInfo objects with vision detection
@@ -358,10 +364,12 @@ class GeminiProvider(OCRProvider):
             return True
             
         except ImportError:
-            print("Google Gen AI SDK not installed")
+            logger = get_logger(__name__)
+            logger.error("Google Gen AI SDK not installed")
             return False
         except Exception as e:
-            print(f"Gemini health check failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Gemini health check failed: {e}")
             return False
     
     def cleanup(self):
@@ -380,6 +388,7 @@ class GeminiProvider(OCRProvider):
             self._get_client()
             return True
         except Exception as e:
-            print(f"Gemini warmup failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Gemini warmup failed: {e}")
             return False
 

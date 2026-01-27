@@ -183,10 +183,26 @@
         }
 
         .custom-select-option {
-            padding: 0.75rem 1rem;
+            padding: 0.5rem 1rem;
             cursor: pointer;
             display: flex;
             align-items: center;
+            line-height: 1;
+            min-height: 1.5rem;
+            box-sizing: border-box;
+        }
+
+        .custom-select-option .model-icon {
+            margin-right: 0.5rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .custom-select-option > span {
+            display: inline-block;
+            vertical-align: middle;
         }
 
         .custom-select-option:hover {
@@ -204,10 +220,37 @@
 
         .model-icon {
             margin-right: 0.5rem;
-            width: 16px;
+            width: 1.25rem;
+            min-width: 1.25rem;
+            height: 1.25rem;
             display: inline-flex;
+            flex-shrink: 0;
             align-items: center;
             justify-content: center;
+            line-height: 1;
+            vertical-align: middle;
+            font-style: normal;
+        }
+
+        /* Fix for selected model display in trigger */
+        #customModelSelectTrigger .model-icon {
+            display: inline-flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            margin-right: 0.5rem;
+            float: none !important;
+            position: static !important;
+        }
+
+        /* Clearfix for the trigger content */
+        #customModelSelectTrigger {
+            overflow: hidden;
+        }
+
+        #customModelSelectTrigger::after {
+            content: "";
+            display: table;
+            clear: both;
         }
         
         .btn-ghost:hover {
@@ -618,15 +661,18 @@
                     <div class="mb-5">
                         <label for="providerSelect" class="block text-sm font-medium text-gray-700 mb-2">AI Provider</label>
                         <div class="relative">
-                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none z-10">
                                 <i class="fas fa-server text-gray-400"></i>
                             </div>
-                            <select class="input-field w-full pl-10" id="providerSelect">
+                            <select class="input-field w-full pl-12 pr-10 appearance-none" id="providerSelect">
                                 <option value="lmstudio">LM Studio (Local)</option>
                                 <option value="ollama">Ollama (Local/Cloud)</option>
                                 <option value="gemini">Google Gemini (Cloud)</option>
                                 <option value="cerebras">Cerebras (Cloud)</option>
                             </select>
+                            <div class="absolute inset-y-0 right-4 flex items-center pointer-events-none z-0" style="transform: translateY(-50%); top: 50%;">
+                                <i class="fas fa-chevron-down text-gray-400 text-xs"></i>
+                            </div>
                         </div>
                     </div>
 
@@ -636,7 +682,7 @@
                             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                                 <i class="fas fa-link text-gray-400"></i>
                             </div>
-                            <input type="text" class="input-field w-full pl-10" id="apiEndpoint" placeholder="https://api.example.com/v1">
+                            <input type="text" class="input-field w-full pl-12 pr-10" id="apiEndpoint" placeholder="https://api.example.com/v1">
                         </div>
                     </div>
 
@@ -646,7 +692,7 @@
                             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                                 <i class="fas fa-key text-gray-400"></i>
                             </div>
-                            <input type="password" class="input-field w-full pl-10" id="apiKey" placeholder="Enter API key">
+                            <input type="password" class="input-field w-full pl-12 pr-10" id="apiKey" placeholder="Enter API key">
                             <button class="absolute inset-y-0 right-0 pr-3 flex items-center toggle-password" type="button" id="toggleApiKey">
                                 <i class="fas fa-eye text-gray-400"></i>
                             </button>
@@ -656,20 +702,22 @@
                     <div class="mb-5">
                         <label for="customModelSelectTrigger" class="block text-sm font-medium text-gray-700 mb-2">Model</label>
                         <div class="relative">
-                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none z-10">
                                 <i class="fas fa-microchip text-gray-400"></i>
                             </div>
                             <div class="flex">
                                 <div class="w-full relative" id="customModelSelect">
-                                    <div class="input-field w-full pl-10 pr-10 flex items-center justify-between cursor-pointer" id="customModelSelectTrigger">
+                                    <div class="input-field w-full pl-12 pr-10 flex items-center justify-between cursor-pointer relative" id="customModelSelectTrigger">
                                         <span id="selectedModelText">Loading models...</span>
-                                        <i class="fas fa-chevron-down text-gray-400 ml-2"></i>
+                                    </div>
+                                    <div class="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none">
+                                        <i class="fas fa-chevron-down text-gray-400 text-xs"></i>
                                     </div>
                                     <div id="customModelSelectOptions" class="absolute left-0 right-0 mt-1 bg-white border border-gray-300 rounded-lg shadow-lg z-10 max-h-60 overflow-y-auto hidden">
                                         <!-- Options will be populated dynamically -->
                                     </div>
                                 </div>
-                                <button class="ml-2 input-field" type="button" id="refreshModels">
+                                <button class="ml-2 input-field flex items-center justify-center" type="button" id="refreshModels">
                                     <i class="fas fa-sync-alt"></i>
                                 </button>
                             </div>
@@ -689,7 +737,7 @@
                             <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                                 <i class="fas fa-clock text-gray-400"></i>
                             </div>
-                            <input type="number" class="input-field w-full pl-10" id="timeout" value="300">
+                            <input type="number" class="input-field w-full pl-12 pr-10" id="timeout" value="300">
                         </div>
                     </div>
 
@@ -3000,17 +3048,6 @@
                         <p class="text-base md:text-lg text-gray-600 mb-2">Your document has been successfully processed</p>
                         <p id="successFileName" class="text-lg md:text-xl font-semibold text-indigo-700 break-words"></p>
 
-                        <!-- Statistics -->
-                        <div class="flex justify-center gap-4 mt-4 mx-auto max-w-md">
-                            <div class="stat-card bg-gradient-to-br from-green-50 to-emerald-50 border border-green-100 rounded-xl p-4 text-center w-32">
-                                <div id="successPagesCount" class="text-3xl font-bold text-green-700 mb-1">0</div>
-                                <div class="text-sm text-green-600">Pages Processed</div>
-                            </div>
-                            <div class="stat-card bg-gradient-to-br from-blue-50 to-cyan-50 border border-blue-100 rounded-xl p-4 text-center w-32">
-                                <div id="successTimeTaken" class="text-3xl font-bold text-blue-700 mb-1">0s</div>
-                                <div class="text-sm text-blue-600">Processing Time</div>
-                            </div>
-                        </div>
                     </div>
                 </div>
 
