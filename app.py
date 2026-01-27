@@ -1200,6 +1200,25 @@ def cleanup_all_zip_files():
         except Exception as e:
             print(f"Error removing zip file {zip_file}: {e}")
 
+
+def cleanup_app_log(max_size_mb=10):
+    """Clean up app log file if it exceeds maximum size."""
+    import os
+    log_file = "app.log"
+
+    if os.path.exists(log_file):
+        file_size = os.path.getsize(log_file)
+        max_size_bytes = max_size_mb * 1024 * 1024  # Convert MB to bytes
+
+        if file_size > max_size_bytes:
+            try:
+                # Truncate the log file to empty it
+                with open(log_file, 'w'):
+                    pass  # This opens and immediately closes, truncating the file
+                print(f"Truncated log file: {log_file} (was {file_size / (1024*1024):.2f} MB)")
+            except Exception as e:
+                print(f"Error truncating log file {log_file}: {e}")
+
 # Create app instance for development
 app = create_app()
 
@@ -1207,6 +1226,7 @@ app = create_app()
 with app.app_context():
     cleanup_uploaded_files()
     cleanup_all_zip_files()  # Also clean up any leftover zip files
+    cleanup_app_log()  # Clean up app log if it's too large
 
 
 if __name__ == '__main__':
