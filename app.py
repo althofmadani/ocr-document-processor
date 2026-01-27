@@ -42,6 +42,10 @@ _tasks_lock = threading.Lock()
 _tasks: Dict[str, Dict[str, Any]] = {}
 _tasks_file_lock = threading.Lock()
 
+# Completion callbacks storage
+_completion_callbacks: Dict[str, Callable] = {}
+_completion_callbacks_lock = threading.Lock()
+
 
 def create_app(config: Optional[AppConfig] = None) -> Flask:
     """
@@ -276,7 +280,7 @@ def _register_routes(app: Flask) -> None:
         start_cleanup_scheduler()
     
     def update_task_progress(task_id: str, progress: int, total_pages: int,
-                             message: str, status: str = 'running', 
+                             message: str, status: str = 'running',
                              current_page: Optional[int] = None,
                              page_states: Optional[Dict[str, str]] = None) -> None:
         """Update task progress in thread-safe manner."""
@@ -291,48 +295,80 @@ def _register_routes(app: Flask) -> None:
                     _tasks[task_id]['progress'] = progress
                     if total_pages > 0:
                         _tasks[task_id]['total_pages'] = total_pages
-                    
+
                     if current_page is not None:
                         _tasks[task_id]['current_page'] = current_page
-                    
+
                     if page_states is not None:
                         if 'page_states' not in _tasks[task_id]:
                             _tasks[task_id]['page_states'] = {}
                         _tasks[task_id]['page_states'].update(page_states)
-                    
+
                     _tasks[task_id]['message'] = message
-                    
+
                     if status:
                         _tasks[task_id]['status'] = status
-                    
+
                     if status in ['completed', 'error', 'stopped']:
                         _tasks[task_id]['end_time'] = datetime.now().isoformat()
+
+                        # Trigger completion callback if task is completed
+                        if status == 'completed':
+                            trigger_completion_callback(task_id, _tasks[task_id])
+
+    def register_completion_callback(task_id: str, callback: Callable) -> None:
+        """Register a callback to be triggered when a task completes."""
+        with _completion_callbacks_lock:
+            _completion_callbacks[task_id] = callback
+
+    def trigger_completion_callback(task_id: str, task_data: Dict[str, Any]) -> None:
+        """Trigger the completion callback for a task."""
+        with _completion_callbacks_lock:
+            callback = _completion_callbacks.pop(task_id, None)
+            if callback:
+                try:
+                    callback(task_data)
+                except Exception as e:
+                    print(f"Error in completion callback for task {task_id}: {e}")
     
     def get_task_status(task_id: str) -> str:
         """Get task status in thread-safe manner."""
         with _tasks_lock:
             return _tasks.get(task_id, {}).get('status', 'not_found')
     
-    def run_ocr_background_wrapper(pdf_path: str, task_id: str, 
+    def run_ocr_background_wrapper(pdf_path: str, task_id: str,
                                    model_id: Optional[str] = None,
                                    selected_provider: Optional[str] = None,
                                    use_parallel: Optional[bool] = None) -> None:
         """Wrapper for running OCR in background thread."""
         from ocr_pdf import run_ocr
-        
+
         # Load config for the thread
         config = get_app_config()
-        
+
         # Use selected provider from config if not provided
         provider_name = selected_provider or config.selected_provider
-        
+
         # Get provider config
         provider_config = config.get_provider_config(provider_name)
         if not provider_config:
             error_msg = f"Provider '{provider_name}' not configured"
             update_task_progress(task_id, 0, 0, error_msg, status='error')
             return
-        
+
+        # Get session ID to manage reference count
+        session_id = None
+        with _tasks_lock:
+            task = _tasks.get(task_id)
+            if task:
+                session_id = task.get('session_id')
+
+        # Increment session reference count if session exists
+        if session_id:
+            session = get_session(session_id)
+            if session:
+                session.increment_reference_count()
+
         try:
             # Ensure the timeout is an integer before passing it to run_ocr
             timeout_int = provider_config.timeout
@@ -340,7 +376,7 @@ def _register_routes(app: Flask) -> None:
                 timeout_int = int(provider_config.timeout)
             elif not isinstance(provider_config.timeout, int):
                 timeout_int = int(provider_config.timeout)
-            
+
             run_ocr(
                 pdf_path,
                 progress_callback=update_task_progress,
@@ -356,6 +392,16 @@ def _register_routes(app: Flask) -> None:
         except Exception as e:
             print(f"Background thread error: {e}")
             update_task_progress(task_id, 0, 0, f"System Error: {str(e)}", status='error')
+        finally:
+            # Decrement session reference count when processing is done
+            if session_id:
+                session = get_session(session_id)
+                if session:
+                    session.decrement_reference_count()
+
+                    # Check if session was marked for cancellation and can now be deleted
+                    if session.status == 'cancelled_pending' and session.can_delete():
+                        delete_session(session_id)
     
     # ==================== Routes ====================
     
@@ -471,11 +517,22 @@ def _register_routes(app: Flask) -> None:
                 raise TaskAlreadyRunningError(task_id)
         
         # Get configuration from request or use defaults
-        config_update = request.get_json(silent=True) or {}
-        
+        config_update = {}
+        if request.content_type and 'application/json' in request.content_type:
+            try:
+                config_update = request.get_json(silent=True) or {}
+            except Exception:
+                config_update = {}
+        elif request.data:
+            # If there's data but not JSON content type, try to parse as JSON anyway
+            try:
+                config_update = request.get_json(silent=True) or {}
+            except Exception:
+                config_update = {}
+
         # Determine provider to use
         selected_provider = config_update.get('selected_provider', config.selected_provider)
-        
+
         # Get provider config
         provider_config = config.get_provider_config(selected_provider)
         if not provider_config:
@@ -483,7 +540,7 @@ def _register_routes(app: Flask) -> None:
                 selected_provider,
                 f"{selected_provider}_base_url"
             )
-        
+
         # Update provider config from request if provided
         base_url = config_update.get(f'{selected_provider}_base_url', provider_config.base_url)
         api_key = config_update.get(f'{selected_provider}_api_key', provider_config.api_key)
@@ -545,6 +602,27 @@ def _register_routes(app: Flask) -> None:
             'use_parallel': config_update.get('use_parallel', config.ocr.parallel_processing),
             'session_id': session_id
         })
+
+        # Register completion callback to handle cleanup and notifications
+        def completion_callback(task_data):
+            # Log completion
+            logger.info(f"OCR processing completed for task {task_id}", extra={
+                'task_id': task_id,
+                'status': task_data.get('status'),
+                'total_pages': task_data.get('total_pages'),
+                'file_name': task_data.get('file_name'),
+                'message': task_data.get('message', '')
+            })
+
+            # Update session status to completed if session exists
+            session_id = task_data.get('session_id')
+            if session_id:
+                session = get_session(session_id)
+                if session:
+                    session.set_status('completed')
+
+        # Register the completion callback
+        register_completion_callback(task_id, completion_callback)
 
         # Start background processing
         thread = threading.Thread(
@@ -728,10 +806,12 @@ def _register_routes(app: Flask) -> None:
                 task['status'] = 'stopped'
                 task['message'] = 'Processing stopped by user.'
 
-                # Cancel the associated session if it exists
+                # Mark the associated session as cancelled_pending if it exists
                 session_id = task.get('session_id')
                 if session_id:
-                    cancel_session(session_id)
+                    session = get_session(session_id)
+                    if session:
+                        session.set_status('cancelled_pending')
 
                 return jsonify({'message': 'Task stop request sent'})
             elif current_status == 'stopped':
@@ -754,8 +834,15 @@ def _register_routes(app: Flask) -> None:
                     task_id_for_session = task_id
                     break
 
-        # Cancel the session
-        cancelled = cancel_session(session_id)
+        # Get the session to check its reference count
+        session = get_session(session_id)
+        if session and not session.can_delete():
+            # Session has active references, mark as cancelled_pending
+            session.set_status('cancelled_pending')
+            cancelled = True
+        else:
+            # Cancel the session normally
+            cancelled = cancel_session(session_id)
 
         if cancelled:
             # Update the associated task status if found

@@ -29,20 +29,31 @@ VISION_KEYWORDS = [
     'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-flash-latest',
     'gemini-2.5-pro-preview-tts', 'gemini-pro',  # gemini-pro now supports vision
 
-    # Legacy models
-    'gemini-1.0-pro-vision', 'gemini-ultra',
+    # Mistral models - Vision capable models
+    'mistral-large', 'mistral-large-2', 'pixtral', 'pixtral-12b',
+
+    # Other vision models
+    'llava', 'llava-next', 'llava-v1.6', 'bakllava', 'llava-phi', 'llava-llama3',
+    'moondream', 'moondream2', 'moondream1',
+    'minicpm', 'minicpm-v', 'minicpm-v2', 'minicpm-v2_5', 'minicpm-v2_6',
+    'internvl', 'internvl-chat', 'internvl2', 'internvl2.5',
+    'mplug', 'mplug-owl', 'mplug-owl3',
+    'cogvlm', 'cogvlm2', 'cogagent',
+    'deepseek-vl', 'deepseek-vl2',
+    'sharegpt4v', 'spika', 'nanollava',
+    'fuyu', 'kosmos', 'chameleon', 'flamingo', 'blip', 'clip', 'siglip',
+    'glm-4v', 'glm-edge',  # GLM vision models
+    'idefics', 'idefics2', 'idefics3',
+    'paligemma', 'gemma2', 'gemma-2',
+    'qwen', 'qwen-vl', 'qwen2-vl', 'qwen2.5-vl', 'qwen3-vl',
+    'llama', 'llama-vision', 'llama3.2', 'llama3.2-vision', 'llama3.3-vision',
+    'llama3.2-11b-vision', 'llama3.2-90b-vision',
 
     # Common vision model keywords
-    'vision', 'vl', 'llava', 'mm-proj', 'multimodal',
-    'moondream', 'bakllava', 'minicpm', 'pixtral', 'internvl',
-    'mplug', 'cogvlm', 'deepseek-vl', 'gemma', 'llama-3.2', 'qwen',
-    'llama3.2-11b-vision', 'llama3.2-90b-vision', 'llava-phi', 'llava-llama3',
-    'sharegpt4v', 'qwen2.5-vl', 'qwen3-vl', 'pixtral',
-    'minicpm', 'pixtral', 'internvl', 'mplug', 'cogvlm', 'deepseek-vl',
-    'gemma', 'llama-3.2', 'qwen', 'llama-4', 'fuyu', 'kosmos', 
+    'vision', 'vl', 'mm-proj', 'multimodal', 'image', 'visual',
+    'pixtral', 'internvl', 'mplug', 'cogvlm', 'deepseek-vl', 'gemma',
+    'llama-3.2', 'qwen', 'llama-4', 'fuyu', 'kosmos',
     'chameleon', 'flamingo', 'blip', 'clip', 'siglip',
-    'glm-4v',  # GLM vision model
-    'idefics',
 ]
 
 

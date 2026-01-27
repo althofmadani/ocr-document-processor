@@ -256,7 +256,23 @@ def _process_single_page(args: tuple) -> Tuple[int, str, bool, Optional[str]]:
         status = _check_task_status(task_id, get_status_callback)
         if status == 'stopped':
             return (page_idx, "[Processing stopped by user]", False, "Task stopped")
-        
+
+        # Check if task was paused
+        status = _check_task_status(task_id, get_status_callback)
+        while status == 'paused':
+            if progress_callback:
+                progress_callback(
+                    task_id,
+                    -1, # Don't update overall percentage here to avoid race conditions
+                    -1,
+                    f"Processing page {page_idx + 1} paused...",
+                    status="paused",
+                    current_page=None,
+                    page_states={str(page_idx + 1): "paused"}
+                )
+            time.sleep(1)  # Wait before checking again
+            status = _check_task_status(task_id, get_status_callback)
+
         if progress_callback:
             progress_callback(
                 task_id,
@@ -270,7 +286,7 @@ def _process_single_page(args: tuple) -> Tuple[int, str, bool, Optional[str]]:
 
         # Process with OCR
         text = provider.process_page(image_bytes, f"Page {page_idx + 1}:")
-        
+
         return (page_idx, text, True, None)
         
     except Exception as e:
@@ -501,11 +517,25 @@ def run_ocr(
                                 for f in future_to_page:
                                     f.cancel()
                                 break
-                            
+
+                            # Check if task was paused during parallel processing
+                            status = _check_task_status(task_id, get_status_callback)
+                            while status == 'paused':
+                                if progress_callback:
+                                    progress_callback(
+                                        task_id,
+                                        50 + int((completed_count / total_pages) * 50),
+                                        total_pages,
+                                        f"Processing paused at page {completed_count} of {total_pages}...",
+                                        status='paused'
+                                    )
+                                time.sleep(1)  # Wait before checking again
+                                status = _check_task_status(task_id, get_status_callback)
+
                             page_idx, text, success, error_msg = future.result()
                             results[page_idx] = text
                             completed_count += 1
-                            
+
                             # WRITE PAGE RESULT IMMEDIATELY
                             page_file = out_dir / f"page_{page_idx + 1}.md"
                             try:

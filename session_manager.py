@@ -26,6 +26,7 @@ class Session:
         self.status = 'created'  # created, uploaded, processing, completed, cancelled, error
         self.metadata = {}
         self.lock = threading.Lock()
+        self._reference_count = 0  # Track active processing references
 
     @property
     def is_expired(self) -> bool:
@@ -59,6 +60,27 @@ class Session:
         """Update session metadata."""
         with self.lock:
             self.metadata[key] = value
+
+    def increment_reference_count(self) -> None:
+        """Increment the reference count for this session."""
+        with self.lock:
+            self._reference_count += 1
+
+    def decrement_reference_count(self) -> None:
+        """Decrement the reference count for this session."""
+        with self.lock:
+            self._reference_count = max(0, self._reference_count - 1)
+
+    @property
+    def reference_count(self) -> int:
+        """Get the current reference count."""
+        with self.lock:
+            return self._reference_count
+
+    def can_delete(self) -> bool:
+        """Check if the session can be safely deleted (no active references)."""
+        with self.lock:
+            return self._reference_count == 0
 
 
 class SessionManager:
@@ -97,25 +119,35 @@ class SessionManager:
     def delete_session(self, session_id: str) -> bool:
         """Delete a session and clean up its resources."""
         with self.lock:
-            session = self.sessions.pop(session_id, None)
+            session = self.sessions.get(session_id)
             if session:
-                # Clean up documents associated with this session
-                for doc_path in session.documents:
-                    try:
-                        if os.path.exists(doc_path):
-                            os.remove(doc_path)
-                    except Exception:
-                        pass  # Ignore errors during cleanup
+                # Check if session has active references
+                if not session.can_delete():
+                    # Session still has active processing, don't delete yet
+                    # Mark as cancelled but keep it around until references are released
+                    session.set_status('cancelled_pending')
+                    return False
 
-                # Also try to remove the session's document directory if it exists
-                session_dir = self._get_session_dir(session_id)
-                if os.path.exists(session_dir):
-                    try:
-                        shutil.rmtree(session_dir)
-                    except Exception:
-                        pass  # Ignore errors during cleanup
+                # Remove from sessions dict
+                session = self.sessions.pop(session_id, None)
+                if session:
+                    # Clean up documents associated with this session
+                    for doc_path in session.documents:
+                        try:
+                            if os.path.exists(doc_path):
+                                os.remove(doc_path)
+                        except Exception:
+                            pass  # Ignore errors during cleanup
 
-                return True
+                    # Also try to remove the session's document directory if it exists
+                    session_dir = self._get_session_dir(session_id)
+                    if os.path.exists(session_dir):
+                        try:
+                            shutil.rmtree(session_dir)
+                        except Exception:
+                            pass  # Ignore errors during cleanup
+
+                    return True
             return False
 
     def cancel_session(self, session_id: str) -> bool:

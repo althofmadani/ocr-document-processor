@@ -390,6 +390,20 @@
                 transform: translate3d(0, -2px, 0);
             }
         }
+
+        /* Success Modal Overlay Fix */
+        .modal-backdrop {
+            z-index: 1050 !important;
+        }
+
+        .modal {
+            z-index: 1060 !important;
+        }
+
+        /* Ensure dashboard content is not interactive when success page is shown */
+        .dashboard-content.hidden {
+            display: none;
+        }
     </style>
 </head>
 
@@ -412,10 +426,12 @@
             </div>
         </header>
 
-        <!-- Main Layout - Bento Grid -->
-        <div class="grid grid-cols-12 gap-6">
-            <!-- Left Column - Status (7 cols) -->
-            <div class="col-span-7">
+        <!-- Dashboard Content Wrapper -->
+        <div class="dashboard-content">
+            <!-- Main Layout - Bento Grid -->
+            <div class="grid grid-cols-12 gap-6">
+                <!-- Left Column - Status (7 cols) -->
+                <div class="col-span-7">
                 <!-- Upload Section -->
                 <div class="upload-area border-2 border-dashed border-indigo-300 bg-white rounded-2xl p-6 mb-6 card-shadow transition-all duration-300 hover:border-indigo-500 hover:bg-indigo-50 hover:shadow-xl" id="uploadArea">
                     <div class="flex flex-col items-center justify-center py-12">
@@ -432,7 +448,7 @@
                 <input type="file" id="fileInput" accept=".pdf" class="hidden">
 
                 <!-- Progress Section -->
-                <div class="progress-container" id="progressContainer">
+                <div class="progress-container hidden" id="progressContainer">
                     <div class="bg-white rounded-2xl p-6 mb-6 card-shadow">
                         <div class="flex justify-between items-center mb-6">
                             <h4 class="text-lg font-bold">Processing Status</h4>
@@ -504,9 +520,6 @@
                             <button id="pauseResumeBtn" class="btn-secondary">
                                 <i class="fas fa-pause mr-2"></i> Pause
                             </button>
-                            <button id="stopBtn" class="btn-ghost">
-                                <i class="fas fa-stop mr-2"></i> Stop
-                            </button>
                             <button id="cancelSessionBtn" class="btn-ghost text-red-500">
                                 <i class="fas fa-times mr-2"></i> Cancel Session
                             </button>
@@ -526,13 +539,10 @@
                 </div>
 
                 <!-- Results Section -->
-                <div class="results-container mt-6" id="resultsContainer" style="display: none;">
+                <div class="results-container mt-6 hidden" id="resultsContainer">
                     <div class="bg-white rounded-2xl p-6 card-shadow">
                         <div class="flex justify-between items-center mb-6">
                             <h4 class="text-lg font-bold">OCR Results</h4>
-                            <button class="btn-secondary text-sm" id="refreshResults">
-                                <i class="fas fa-sync-alt mr-1"></i> Refresh
-                            </button>
                         </div>
 
                         <div id="resultsTabs">
@@ -629,7 +639,12 @@
 
                     <div class="mb-6 pt-4 border-t border-gray-200">
                         <div class="flex justify-between items-center mb-2">
-                            <label class="text-sm font-medium text-gray-700">Parallel Processing</label>
+                            <div class="flex items-center">
+                                <label class="text-sm font-medium text-gray-700">Parallel Processing</label>
+                                <button type="button" id="parallelInfoToggle" class="ml-2 text-gray-400 hover:text-gray-600 focus:outline-none" title="Show more information">
+                                    <i class="fas fa-info-circle"></i>
+                                </button>
+                            </div>
                             <div class="flex items-center">
                                 <span class="text-xs text-gray-500 mr-2" id="sequentialLabel">Off</span>
                                 <div class="relative mx-2">
@@ -641,39 +656,37 @@
                                 <span class="text-xs text-indigo-600 ml-2" id="parallelLabel">On</span>
                             </div>
                         </div>
-                        <div id="modeWarning" class="bg-yellow-50 border border-yellow-200 text-yellow-700 text-xs p-3 rounded-lg mt-2 hidden">
-                            <i class="fas fa-exclamation-triangle mr-2"></i>
-                            <span id="modeWarningText"></span>
-                        </div>
-                        <div class="mt-2 text-xs text-gray-500">
-                            <i class="fas fa-info-circle mr-1"></i>
-                            <span>Sequential mode is default. Parallel processing may improve speed but consume more resources.</span>
-                        </div>
-                        <div id="parallelFeaturesInfo" class="mt-2 text-xs text-gray-600 bg-blue-50 p-2 rounded-lg hidden">
-                            <i class="fas fa-lightbulb mr-1 text-blue-500"></i>
-                            <span>Parallel processing features: Faster processing of multi-page documents, configurable worker threads, improved throughput for large files.</span>
+                        <div id="parallelInfoContent" class="mt-2 text-xs text-gray-600 bg-blue-50 p-3 rounded-lg hidden">
+                            <div class="flex justify-between items-start">
+                                <div class="flex-1">
+                                    <p class="mb-2">Sequential mode is default. Parallel processing may improve speed but consume more resources.</p>
+                                    <p class="font-medium text-blue-700">Benefits:</p>
+                                    <ul class="list-disc list-inside ml-2 mb-2">
+                                        <li>Faster processing of multi-page documents</li>
+                                        <li>Improved throughput for large files</li>
+                                        <li>Configurable worker threads</li>
+                                    </ul>
+                                    <p class="font-medium text-blue-700">Considerations:</p>
+                                    <ul class="list-disc list-inside ml-2 considerations-section">
+                                        <li>Higher resource consumption</li>
+                                        <li>Potential API rate limits</li>
+                                        <li>May overwhelm local models</li>
+                                    </ul>
+                                </div>
+                                <button type="button" id="closeParallelInfo" class="ml-2 text-gray-500 hover:text-gray-700">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
                     <button class="btn-primary w-full mb-4" id="saveConfig">
                         <i class="fas fa-save mr-2"></i> Save Configuration
                     </button>
-
-                    <div class="pt-4 border-t border-gray-200">
-                        <h6 class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Quick Actions</h6>
-                        <div class="grid grid-cols-2 gap-3">
-                            <button class="btn-secondary text-sm py-2" id="clearResults">
-                                <i class="fas fa-trash-alt mr-1"></i> Clear
-                            </button>
-                            <button class="btn-secondary text-sm py-2" id="downloadAll">
-                                <i class="fas fa-download mr-1"></i> Download All
-                            </button>
-                        </div>
-                    </div>
-                    </div>
                 </div>
             </div>
         </div>
+        </div> <!-- Close dashboard-content -->
 
         <!-- Toast Container for notifications -->
         <div class="position-fixed top-0 end-0 p-3" style="z-index: 9999; margin-top: 64px;">
@@ -712,26 +725,33 @@
                 }
             }
 
-            // Toast function
+            // Toast function - ONLY used for pre-processing errors (upload errors, config errors)
+            // All processing notifications are now handled by the success modal
             function showToast(message, type = 'success') {
-                const toastEl = document.getElementById('liveToast');
-                const toastBody = document.getElementById('toastMessage');
+                // Only show toast for pre-processing errors
+                // Processing-related messages are now hidden until completion
+                if (type === 'error' || type === 'warning') {
+                    const toastEl = document.getElementById('liveToast');
+                    const toastBody = document.getElementById('toastMessage');
 
-                toastBody.textContent = message;
-                toastEl.className = 'toast align-items-center border-0';
+                    toastBody.textContent = message;
+                    toastEl.className = 'toast align-items-center border-0';
 
-                if (type === 'success') {
-                    toastEl.classList.add('text-bg-success');
-                } else if (type === 'error') {
-                    toastEl.classList.add('text-bg-danger');
-                } else if (type === 'warning') {
-                    toastEl.classList.add('text-bg-warning');
-                } else {
-                    toastEl.classList.add('text-bg-info');
+                    if (type === 'success') {
+                        toastEl.classList.add('text-bg-success');
+                    } else if (type === 'error') {
+                        toastEl.classList.add('text-bg-danger');
+                    } else if (type === 'warning') {
+                        toastEl.classList.add('text-bg-warning');
+                    } else {
+                        toastEl.classList.add('text-bg-info');
+                    }
+
+                    const toast = new bootstrap.Toast(toastEl, { delay: 4000 });
+                    toast.show();
                 }
-
-                const toast = new bootstrap.Toast(toastEl, { delay: 3000 });
-                toast.show();
+                // Don't show success/info toasts during processing - they are distracting
+                // The success modal will show on completion instead
             }
 
             // Processing Mode Switch Logic
@@ -743,13 +763,6 @@
                 const isParallel = parallelSwitch.is(':checked');
                 const provider = $('#providerSelect').val();
 
-                // Show/hide parallel features info
-                if (isParallel) {
-                    $('#parallelFeaturesInfo').removeClass('hidden');
-                } else {
-                    $('#parallelFeaturesInfo').addClass('hidden');
-                }
-
                 // Logic for warnings
                 let warning = '';
                 if (isParallel && (provider === 'lmstudio' || provider === 'ollama')) {
@@ -758,11 +771,22 @@
                     warning = 'Sequential mode is significantly slower for cloud providers. Parallel processing is recommended for better performance.';
                 }
 
+                // Update the info panel with warning if exists
+                const infoPanel = $('#parallelInfoContent');
+                const considerationsSection = infoPanel.find('.considerations-section');
+
                 if (warning) {
-                    modeWarningText.text(warning);
-                    modeWarning.removeClass('hidden');
+                    // Add warning as a highlighted note in the info panel
+                    let warningElement = infoPanel.find('.mode-warning-note');
+                    if (warningElement.length === 0) {
+                        warningElement = $('<div class="mode-warning-note bg-yellow-50 border border-yellow-200 text-yellow-700 text-xs p-3 rounded-lg mt-3 mb-3"><i class="fas fa-exclamation-triangle mr-2"></i><span class="warning-text"></span></div>');
+                        considerationsSection.before(warningElement);
+                    }
+                    warningElement.find('.warning-text').text(warning);
+                    warningElement.show();
                 } else {
-                    modeWarning.addClass('hidden');
+                    // Hide warning if no warning condition
+                    infoPanel.find('.mode-warning-note').hide();
                 }
             }
 
@@ -847,58 +871,77 @@
 
             // Check for existing task on page load
             function checkForExistingTask() {
-                const savedTaskId = getSavedTaskId();
-                if (savedTaskId && isTaskRecentlySaved()) {
-                    $.get('/task/' + savedTaskId, function (data) {
-                        if (data.exists) {
-                            console.log('Found existing task:', data);
-                            currentTaskId = savedTaskId;
-                            currentSessionId = data.session_id || null;  // Get session ID if available
+                return new Promise(function(resolve) {
+                    const savedTaskId = getSavedTaskId();
+                    if (savedTaskId && isTaskRecentlySaved()) {
+                        $.get('/task/' + savedTaskId, function (data) {
+                            if (data.exists) {
+                                console.log('Found existing task:', data);
+                                currentTaskId = savedTaskId;
+                                currentSessionId = data.session_id || null;  // Get session ID if available
 
-                            // Show progress container with existing task state
-                            uploadArea.hide();
-                            progressContainer.removeClass('hidden');
-                            resultsContainer.hide();
+                                // Show progress container with existing task state
+                                uploadArea.hide();
+                                progressContainer.removeClass('hidden');
+                                resultsContainer.hide();
 
-                            // Update UI with existing task state
-                            updateProgressUI(data);
+                                // Update UI with existing task state
+                                updateProgressUI(data);
 
-                            // Show appropriate controls based on status
-                            if (data.status === 'running' || data.status === 'warmup' || data.status === 'rendering') {
-                                processActionWrapper.addClass('hidden');
-                                processControlWrapper.removeClass('hidden');
-                                pauseResumeBtn.html('<i class="fas fa-pause mr-2"></i> Pause');
-                                pauseResumeBtn.removeClass('btn-success').addClass('btn-warning');
-                                startProgressPolling(currentTaskId);
-                            } else if (data.status === 'paused') {
-                                processActionWrapper.addClass('hidden');
-                                processControlWrapper.removeClass('hidden');
-                                pauseResumeBtn.html('<i class="fas fa-play mr-2"></i> Resume');
-                                pauseResumeBtn.removeClass('btn-warning').addClass('btn-success');
-                            } else if (data.status === 'uploaded') {
-                                processActionWrapper.removeClass('hidden');
-                                processControlWrapper.addClass('hidden');
-                                startProcessBtn.prop('disabled', false);
-                                startProcessBtn.html('<i class="fas fa-play mr-2"></i> Start Processing');
-                            } else if (data.status === 'stopped' || data.status === 'error') {
-                                showTaskRecoveryOptions(data);
-                            } else if (data.status === 'completed') {
-                                processActionWrapper.addClass('hidden');
-                                processControlWrapper.addClass('hidden');
-                                setTimeout(loadResults, 1000);
+                                // Show appropriate controls based on status
+                                if (data.status === 'running' || data.status === 'warmup' || data.status === 'rendering') {
+                                    processActionWrapper.addClass('hidden');
+                                    processControlWrapper.removeClass('hidden');
+                                    pauseResumeBtn.html('<i class="fas fa-pause mr-2"></i> Pause');
+                                    pauseResumeBtn.removeClass('btn-success').addClass('btn-warning');
+                                    startProgressPolling(currentTaskId);
+                                } else if (data.status === 'paused') {
+                                    processActionWrapper.addClass('hidden');
+                                    processControlWrapper.removeClass('hidden');
+                                    pauseResumeBtn.html('<i class="fas fa-play mr-2"></i> Resume');
+                                    pauseResumeBtn.removeClass('btn-warning').addClass('btn-success');
+                                } else if (data.status === 'uploaded') {
+                                    processActionWrapper.removeClass('hidden');
+                                    processControlWrapper.addClass('hidden');
+                                    startProcessBtn.prop('disabled', false);
+                                    startProcessBtn.html('<i class="fas fa-play mr-2"></i> Start Processing');
+                                } else if (data.status === 'stopped' || data.status === 'error') {
+                                    showTaskRecoveryOptions(data);
+                                } else if (data.status === 'completed') {
+                                    processActionWrapper.addClass('hidden');
+                                    processControlWrapper.addClass('hidden');
+
+                                    // Immediately hide results container when showing success page for completed task
+                                    $('#resultsContainer').addClass('hidden');
+
+                                    // Show success page for completed task instead of loading results on dashboard
+                                    setTimeout(function() {
+                                        showSuccessPage(data);
+                                    }, 300); // Shorter delay to show success page quickly
+                                }
+
+                                // Don't show toast on task reconnection - silent operation
+                                addLogEntry('[INFO]', 'Reconnected to existing task: ' + data.status, 'blue-400');
+
+                                // Resolve with true indicating there is an active task
+                                resolve(true);
+                            } else {
+                                // Task no longer exists, clear saved ID
+                                clearSavedTaskId();
+                                // Resolve with false indicating no active task
+                                resolve(false);
                             }
-
-                            showToast('Resumed task: ' + (data.file_name || ''), 'info');
-                            addLogEntry('[INFO]', 'Reconnected to existing task: ' + data.status, 'blue-400');
-                        } else {
-                            // Task no longer exists, clear saved ID
+                        }).fail(function () {
+                            // Task check failed, clear saved ID
                             clearSavedTaskId();
-                        }
-                    }).fail(function () {
-                        // Task check failed, clear saved ID
-                        clearSavedTaskId();
-                    });
-                }
+                            // Resolve with false indicating no active task
+                            resolve(false);
+                        });
+                    } else {
+                        // No saved task ID, resolve with false
+                        resolve(false);
+                    }
+                });
             }
 
             function showTaskRecoveryOptions(data) {
@@ -993,7 +1036,7 @@
                         updateCircularProgress(0);
                         overallProgressText.text('0%');
                         
-                        showToast('Ready to restart processing', 'info');
+                        // Don't show toast on restart - silent operation
                         addLogEntry('[INFO]', 'Task restarted', 'blue-400');
                     },
                     error: function (xhr) {
@@ -1111,7 +1154,7 @@
                         processActionWrapper.addClass('hidden');
                         processControlWrapper.removeClass('hidden');
                         startTimeMs = Date.now();
-                        showToast('OCR processing started', 'success');
+                        // Don't show toast during processing - success modal will show on completion
                         
                         // Add log entry
                         addLogEntry('[INFO]', 'OCR processing started', 'green-400');
@@ -1136,63 +1179,55 @@
                 const url = isPaused ? '/resume/' + currentTaskId : '/pause/' + currentTaskId;
                 const action = isPaused ? 'resumed' : 'paused';
 
+                // Show visual feedback
+                const originalText = pauseResumeBtn.html();
+                pauseResumeBtn.prop('disabled', true);
+                pauseResumeBtn.html(`<i class="fas fa-spinner fa-spin mr-2"></i> ${isPaused ? 'Resuming...' : 'Pausing...'}`);
+
                 $.post(url, function (response) {
                     console.log('Task pause/resume toggled:', response);
-                    showToast('Processing ' + action, 'info');
-                    
+
+                    // Update button text and state
+                    if (isPaused) {
+                        pauseResumeBtn.html('<i class="fas fa-pause mr-2"></i> Pause');
+                        pauseResumeBtn.removeClass('btn-success').addClass('btn-warning');
+                    } else {
+                        pauseResumeBtn.html('<i class="fas fa-play mr-2"></i> Resume');
+                        pauseResumeBtn.removeClass('btn-warning').addClass('btn-success');
+                    }
+
+                    pauseResumeBtn.prop('disabled', false);
+
+                    // Don't show toast on pause/resume - silent operation
+
                     // Add log entry
                     addLogEntry('[INFO]', 'Processing ' + action, 'blue-400');
                 }).fail(function (xhr) {
                     showToast('Error: ' + (xhr.responseJSON?.error || 'Unknown error'), 'error');
-                    
+
+                    // Restore original button state
+                    pauseResumeBtn.prop('disabled', false);
+                    pauseResumeBtn.html(originalText);
+
                     // Add log entry
                     addLogEntry('[ERROR]', 'Failed to ' + (isPaused ? 'resume' : 'pause') + ': ' + (xhr.responseJSON?.error || 'Unknown error'), 'red-400');
                 });
             });
 
-            // Stop button action
-            stopBtn.click(function () {
-                if (!currentTaskId) return;
-                if (!confirm('Are you sure you want to stop the OCR process?')) return;
-
-                $.post('/stop/' + currentTaskId, function (response) {
-                    console.log('Stop request sent:', response);
-                    stopBtn.prop('disabled', true);
-                    stopBtn.html('<i class="fas fa-spinner fa-spin mr-2"></i> Stopping...');
-
-                    // Stop polling and show recovery options
-                    if (window.pollingTimer) {
-                        clearInterval(window.pollingTimer);
-                        window.pollingTimer = null;
-                    }
-
-                    showTaskRecoveryOptions({
-                        status: 'stopped',
-                        message: 'Processing stopped by user',
-                        file_name: currentFile.text(),
-                        page_states: {}
-                    });
-
-                    showToast('Processing stopped', 'warning');
-
-                    // Add log entry
-                    addLogEntry('[WARNING]', 'Processing stopped by user', 'yellow-400');
-                }).fail(function (xhr) {
-                    showToast('Error: ' + (xhr.responseJSON?.error || 'Unknown error'), 'error');
-
-                    // Add log entry
-                    addLogEntry('[ERROR]', 'Failed to stop processing: ' + (xhr.responseJSON?.error || 'Unknown error'), 'red-400');
-                });
-            });
 
             // Cancel session button action
             $('#cancelSessionBtn').click(function () {
                 if (!currentSessionId) {
-                    showToast('No active session to cancel', 'warning');
+                    // Silent warning - no toast needed for this edge case
                     return;
                 }
 
                 if (!confirm('Are you sure you want to cancel the current session? This will delete all uploaded files and reset the process.')) return;
+
+                // Show visual feedback
+                const originalText = $('#cancelSessionBtn').html();
+                $('#cancelSessionBtn').prop('disabled', true);
+                $('#cancelSessionBtn').html('<i class="fas fa-spinner fa-spin mr-2"></i> Cancelling...');
 
                 // Call the server to cancel the session
                 $.ajax({
@@ -1201,16 +1236,30 @@
                     success: function (response) {
                         console.log('Session cancelled:', response);
 
+                        // Clear logs
+                        $('#logOutput').empty();
+                        addLogEntry('[INFO]', 'Session cancelled and logs cleared', 'blue-400');
+
                         // Reset to upload state
                         resetToUploadState();
-                        showToast('Session cancelled successfully', 'info');
 
-                        // Add log entry
-                        addLogEntry('[INFO]', 'Session cancelled by user', 'yellow-400');
+                        // Clear any ongoing polling
+                        if (window.pollingTimer) {
+                            clearInterval(window.pollingTimer);
+                            window.pollingTimer = null;
+                        }
+
+                        // Clear task and session IDs
+                        currentTaskId = null;
+                        currentSessionId = null;
                     },
                     error: function (xhr) {
                         console.error('Error cancelling session:', xhr);
                         showToast('Error cancelling session: ' + (xhr.responseJSON?.error || 'Unknown error'), 'error');
+
+                        // Restore original button state
+                        $('#cancelSessionBtn').prop('disabled', false);
+                        $('#cancelSessionBtn').html(originalText);
 
                         // Add log entry
                         addLogEntry('[ERROR]', 'Failed to cancel session: ' + (xhr.responseJSON?.error || 'Unknown error'), 'red-400');
@@ -1280,7 +1329,7 @@
 
                         statusMessage.text('File uploaded successfully. Ready to process.');
                         statusMessage.removeClass('text-danger fw-bold');
-                        showToast('File uploaded: ' + file.name, 'success');
+                        // Don't show toast on upload - success modal will show on completion
 
                         // Add log entry
                         addLogEntry('[INFO]', 'File uploaded: ' + file.name, 'green-400');
@@ -1408,7 +1457,7 @@
                                     file_name: data.file_name,
                                     page_states: data.page_states
                                 });
-                                showToast('Processing stopped', 'warning');
+                                // Don't show toast - recovery UI handles this state
                                 
                                 // Add log entry
                                 addLogEntry('[WARNING]', 'Processing stopped: ' + (data.message || ''), 'yellow-400');
@@ -1549,9 +1598,13 @@
                                 </div>
                             `);
                             pageProgressList.append(pageItem);
+
+                            // Don't log anything for individual pages - removing page-by-page logs
                         } else {
                             const dot = pageItem.find('.page-dot');
                             if (!dot.hasClass(dotClass)) {
+                                // Don't log anything for individual pages - removing page-by-page logs
+
                                 dot.removeClass('dot-pending dot-running dot-completed dot-error').addClass(dotClass);
                                 pageItem.find('.page-state-text').text(statusText);
                             }
@@ -1576,7 +1629,7 @@
                 const logOutput = $('#logOutput');
                 const newEntry = $(`<div class="mb-1"><span class="text-${colorClass}">${type}</span> [${timestamp}] ${message}</div>`);
                 logOutput.append(newEntry);
-                
+
                 // Scroll to bottom
                 logOutput.scrollTop(logOutput[0].scrollHeight);
             }
@@ -1591,6 +1644,16 @@
                     console.log('Results loaded:', data);
 
                     if (data.total_files > 0) {
+                        // Only show results container if success page is not currently displayed
+                        if ($('#successPage').hasClass('hidden')) {
+                            // Show results container on dashboard since success page is hidden
+                            progressContainer.addClass('hidden');
+                            resultsContainer.removeClass('hidden');
+                        } else {
+                            // Success page is currently shown, don't show results on dashboard
+                            return;
+                        }
+
                         // Show results container
                         progressContainer.addClass('hidden');
                         resultsContainer.removeClass('hidden');
@@ -1599,16 +1662,19 @@
                         if (!currentTaskId && !currentSessionId) {
                             uploadArea.show();
                         }
-                        showToast('OCR completed! ' + data.total_files + ' file(s) generated', 'success');
+                        // Don't show toast on results load - success modal already shown
 
                         // Add log entry
                         addLogEntry('[SUCCESS]', `OCR completed! ${data.total_files} file(s) generated`, 'green-400');
                     } else {
                         // If no results, maybe we just cleared them
-                        resultsContainer.hide();
-                        // Only show upload area if there's no active session/task
-                        if (!currentTaskId && !currentSessionId) {
-                            uploadArea.show();
+                        // Only hide results container if success page is not currently displayed
+                        if ($('#successPage').hasClass('hidden')) {
+                            resultsContainer.hide();
+                            // Only show upload area if there's no active session/task
+                            if (!currentTaskId && !currentSessionId) {
+                                uploadArea.show();
+                            }
                         }
                         return;
                     }
@@ -1902,7 +1968,7 @@
                     contentType: 'application/json',
                     data: JSON.stringify(config),
                     success: function () {
-                        showToast('Configuration saved successfully!', 'success');
+                        // Don't show toast on config save - silent operation
                         
                         // Add log entry
                         addLogEntry('[SUCCESS]', 'Configuration saved successfully!', 'green-400');
@@ -1941,7 +2007,7 @@
             $('#clearResults').click(function () {
                 if (confirm('Are you sure you want to clear all OCR results?')) {
                     $.post('/results/clear', function (response) {
-                        showToast('Results cleared!', 'success');
+                        // Don't show toast on clear - silent operation
                         
                         // Add log entry
                         addLogEntry('[INFO]', 'Results cleared by user', 'blue-400');
@@ -1962,6 +2028,8 @@
             $('#downloadAll').click(function () {
                 window.location.href = '/results/download_all';
             });
+
+
 
             // API Key persistence functions
             function saveApiKey(provider, apiKey) {
@@ -2063,11 +2131,43 @@
             // Load initial configuration
             loadConfig();
 
+            // Initialize logs with welcome message
+            $('#logOutput').empty();
+            addLogEntry('[WELCOME]', 'OCR processor ready. Upload a PDF file to begin processing.', 'green-400');
+
             // Check for existing task on page load (for reconnection after page reload)
-            checkForExistingTask();
-            
-            // Check if there are existing results on page load
-            loadResults();
+            checkForExistingTask().then(function(hasActiveTask) {
+                if (!hasActiveTask) {
+                    // No active task to reconnect to, so clear results for a clean state
+                    $.post('/results/clear', function (response) {
+                        console.log('Results cleared on page load - no active task');
+                    }).fail(function (xhr) {
+                        console.log('Could not clear results on page load:', xhr);
+                    });
+
+                    // Only load results if there's no active task and success page is not shown
+                    loadResults();
+                }
+                // If there is an active task, checkForExistingTask will handle showing the appropriate UI
+                // including the success page if the task is completed
+            });
+
+            // Add beforeunload event to warn user if there's an active task
+            $(window).on('beforeunload', function(e) {
+                // Check if there's an active task running
+                if (currentTaskId) {
+                    const currentStatus = $('#statusText').text().toLowerCase();
+                    const activeStatuses = ['running', 'warmup', 'rendering', 'uploading', 'processing'];
+
+                    if (activeStatuses.includes(currentStatus)) {
+                        const confirmationMessage = 'You have an active OCR process running. Are you sure you want to leave? This will interrupt the processing.';
+                        e.returnValue = confirmationMessage;
+                        return confirmationMessage;
+                    }
+                }
+                // Return undefined for normal navigation
+                return undefined;
+            });
 
             // Auto-update API endpoint based on provider selection
             $('#providerSelect').change(function () {
@@ -2341,6 +2441,18 @@
             // Bind change event to parallel processing checkbox
             $('#parallelProcessing').on('change', updateToggleAppearance);
 
+            // Toggle parallel processing info
+            $('#parallelInfoToggle').click(function(e) {
+                e.preventDefault();
+                $('#parallelInfoContent').toggleClass('hidden');
+            });
+
+            // Close parallel processing info
+            $('#closeParallelInfo').click(function(e) {
+                e.preventDefault();
+                $('#parallelInfoContent').addClass('hidden');
+            });
+
             // Add dropdown toggle functionality
             $('#customModelSelectTrigger').on('click', function(e) {
                 e.stopPropagation();
@@ -2431,7 +2543,10 @@
                 }
             }
 
-            function showSuccessModal(data) {
+            let currentResultPageIndex = 0;
+            let resultPages = [];
+
+            function showSuccessPage(data) {
                 completionTaskData = data;
 
                 // Update file name
@@ -2453,66 +2568,157 @@
                     $('#successPagesCount').text(currentPage);
                 }, 100);
 
-                // Animate the time taken
-                $('#successTimeTaken').text('0s');
+                // Set the time taken (no animation needed for time)
+                $('#successTimeTaken').text(timeTaken);
 
-                // Show the modal
-                const successModal = new bootstrap.Modal(document.getElementById('successModal'), {
-                    backdrop: 'static',
-                    keyboard: false
-                });
-                successModal.show();
+                // Load results and populate preview
+                loadResultsForPreview();
+
+                // Hide dashboard content and show success page
+                $('.dashboard-content').hide();
+
+                // Make sure results container is hidden when showing success page
+                $('#resultsContainer').addClass('hidden');
+
+                $('#successPage').removeClass('hidden');
 
                 // Log success entry
                 addLogEntry('[SUCCESS]', `OCR completed: ${totalPages} pages processed in ${timeTaken}`, 'log-success');
             }
 
-            function hideSuccessModal() {
-                const modalEl = document.getElementById('successModal');
-                const modal = bootstrap.Modal.getInstance(modalEl);
-                if (modal) {
-                    modal.hide();
+            function loadResultsForPreview() {
+                $.get('/results', function (data) {
+                    if (data.error) {
+                        console.error('Error loading results:', data.error);
+                        $('#resultsPreviewContent').html('<p class="text-center text-red-500">Error loading results</p>');
+                        return;
+                    }
+
+                    if (data.total_files > 0) {
+                        // Sort files by name to ensure consistent ordering
+                        data.files.sort((a, b) => a.name.localeCompare(b.name));
+
+                        // Store results for pagination
+                        resultPages = data.files.map(file => ({
+                            name: file.name,
+                            content: file.content,
+                            size: file.size
+                        }));
+
+                        // Update total pages count
+                        $('#totalResultPages').text(resultPages.length);
+
+                        // Show first page if available
+                        if (resultPages.length > 0) {
+                            currentResultPageIndex = 0;
+                            showResultPage(currentResultPageIndex);
+                        } else {
+                            $('#resultsPreviewContent').html('<p class="text-center text-gray-500">No results to display</p>');
+                        }
+                    } else {
+                        $('#resultsPreviewContent').html('<p class="text-center text-gray-500">No results to display</p>');
+                    }
+                }).fail(function (xhr, status, error) {
+                    console.error('Error loading results:', error);
+                    $('#resultsPreviewContent').html('<p class="text-center text-red-500">Error loading results</p>');
+                });
+            }
+
+            function showResultPage(index) {
+                if (resultPages.length === 0) {
+                    $('#resultsPreviewContent').html('<p class="text-center text-gray-500">No results to display</p>');
+                    $('#resultPageNumber').html(`Page 1 of <span id="totalResultPages">1</span>`);
+                    return;
                 }
-                $('#quickSuccessActions').hide();
+
+                if (index < 0) index = 0;
+                if (index >= resultPages.length) index = resultPages.length - 1;
+
+                currentResultPageIndex = index;
+                const page = resultPages[index];
+
+                // Update page number display
+                $('#resultPageNumber').html(`Page ${index + 1} of <span id="totalResultPages">${resultPages.length}</span>`);
+
+                // Display content
+                $('#resultsPreviewContent').html(`<h4 class="font-bold mb-2">${page.name} (${(page.size / 1024).toFixed(2)} KB)</h4><div class="whitespace-pre-wrap">${page.content.replace(/\n/g, '<br>')}</div>`);
             }
 
-            function showQuickSuccessActions() {
-                $('#quickSuccessActions').fadeIn(300);
+            function hideSuccessPage() {
+                $('#successPage').addClass('hidden');
+
+                // Show dashboard content
+                $('.dashboard-content').show();
+
+                // Reset dashboard to clean state - show upload area and hide other containers
+                $('#uploadArea').show();
+                $('#progressContainer').addClass('hidden');
+                $('#resultsContainer').addClass('hidden');
+
+                // Clear any recovery options that might be present
+                $('#taskRecoveryContainer').remove();
+
+                // Reset file input
+                $('#fileInput').val('');
+
+                // Reset progress display
+                $('#prepProgressBar').css('width', '0%').removeClass('bg-red-500');
+                $('#prepPercentage').text('0%');
+                $('#ocrProgressBar').css('width', '0%').removeClass('bg-red-500');
+                $('#ocrPercentage').text('0%');
+                const circle = document.getElementById('progressCircle');
+                if (circle) {
+                    const radius = circle.r.baseVal.value;
+                    const circumference = 2 * Math.PI * radius;
+                    circle.style.strokeDashoffset = circumference; // Reset to 0%
+                }
+                $('#overallProgressText').text('0%');
+
+                // Reset status
+                $('#statusText').removeClass('status-idle status-uploading status-running status-warmup status-rendering status-completed status-error status-stopped status-uploaded status-paused status-completed-new')
+                               .addClass('status-idle').text('Idle');
+
+                // Reset file and page info
+                $('#currentFile').text('-');
+                $('#pagesProcessed').text('0 / 0 pages');
+
+                // Hide action/control wrappers
+                $('#processActionWrapper').addClass('hidden');
+                $('#processControlWrapper').addClass('hidden');
+
+                // Reset page progress list
+                $('#pageProgressList').html('<div class="text-muted text-center py-4"><i class="fas fa-spinner fa-spin mb-2 d-block"></i>Waiting for document analysis...</div>');
             }
 
-            // Success modal button handlers
-            $('#viewResultsBtn').click(function() {
-                hideSuccessModal();
-                loadResults();
-            });
+            // Success page button handlers
 
             $('#downloadAllBtn').click(function() {
-                hideSuccessModal();
                 window.location.href = '/results/download_all';
             });
 
             $('#processNewBtn').click(function() {
-                hideSuccessModal();
+                hideSuccessPage();
                 resetToUploadState();
             });
 
-            // Quick action buttons
-            $('#quickViewResults').click(function() {
-                hideSuccessModal();
-                loadResults();
+            $('#closeSuccessPageBtn').click(function() {
+                hideSuccessPage();
             });
 
-            $('#quickDownload').click(function() {
-                hideSuccessModal();
-                window.location.href = '/results/download_all';
+            // Results preview navigation
+            $('#prevResultPage').click(function() {
+                if (currentResultPageIndex > 0) {
+                    showResultPage(currentResultPageIndex - 1);
+                }
             });
 
-            $('#quickNewFile').click(function() {
-                hideSuccessModal();
-                resetToUploadState();
+            $('#nextResultPage').click(function() {
+                if (currentResultPageIndex < resultPages.length - 1) {
+                    showResultPage(currentResultPageIndex + 1);
+                }
             });
 
-            // Enhanced progress update to trigger success modal
+            // Enhanced progress update to trigger success page
             const originalUpdateProgressUI = updateProgressUI;
             updateProgressUI = function(data) {
                 // Call original function
@@ -2530,25 +2736,9 @@
                     statusText.removeClass('status-completed');
                     statusText.addClass('status-completed-new');
 
-                    // Show quick actions immediately
-                    showQuickSuccessActions();
-
-                    // Show success modal after a short delay
+                    // Show success page after a short delay
                     setTimeout(function() {
-                        showSuccessModal(data);
-
-                        // Add celebration effect
-                        document.body.insertAdjacentHTML('beforeend',
-                            '<div id="celebrationEffect" class="fixed inset-0 pointer-events-none z-50 flex items-center justify-center">' +
-                            '<div class="text-green-500 text-6xl animate-bounce">🎉</div>' +
-                            '</div>'
-                        );
-
-                        // Remove celebration effect after animation
-                        setTimeout(function() {
-                            const effect = document.getElementById('celebrationEffect');
-                            if (effect) effect.remove();
-                        }, 2000);
+                        showSuccessPage(data);
                     }, 300);
 
                     // Add confetti-like effect to the progress ring
@@ -2606,79 +2796,71 @@
         });
     </script>
 
-    <!-- Success Modal -->
-    <div class="modal fade" id="successModal" tabindex="-1" aria-labelledby="successModalLabel" aria-modal="true" role="dialog" data-bs-backdrop="static" data-bs-keyboard="false">
-        <div class="modal-dialog modal-dialog-centered modal-md">
-            <div class="modal-content success-modal-content border-0 animate__animated animate__zoomIn">
-                <div class="modal-body p-6 text-center">
-                    <!-- Success Animation -->
-                    <div class="mb-4">
-                        <svg class="success-checkmark success-pulse" viewBox="0 0 100 100">
-                            <circle cx="50" cy="50" r="45" />
-                            <path d="M30 50 L45 65 L70 35" />
-                        </svg>
+    <!-- Success Page View -->
+    <div id="successPage" class="hidden fixed inset-0 bg-gradient-to-br from-green-50 to-emerald-100 z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden">
+            <div class="p-8 text-center">
+                <!-- Success Animation -->
+                <div class="mb-6">
+                    <svg class="success-checkmark mx-auto" viewBox="0 0 100 100" style="width: 120px; height: 120px;">
+                        <circle cx="50" cy="50" r="45" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="166" stroke-dashoffset="166" style="animation: strokeCircle 0.6s cubic-bezier(0.65, 0, 0.45, 1) forwards;"></circle>
+                        <path d="M30 50 L45 65 L70 35" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="48" stroke-dashoffset="48" style="animation: strokeCheck 0.3s cubic-bezier(0.65, 0, 0.45, 1) 0.8s forwards;"></path>
+                    </svg>
+                </div>
+
+                <!-- Title -->
+                <h2 class="text-3xl font-bold text-gray-800 mb-4">🎉 Processing Complete!</h2>
+                <p id="successFileName" class="text-xl text-gray-600 mb-8 text-truncate px-4"></p>
+
+                <!-- Statistics -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+                    <div class="stat-card">
+                        <div id="successPagesCount" class="stat-value">0</div>
+                        <div class="stat-label">Pages Processed</div>
                     </div>
-
-                    <!-- Title -->
-                    <h3 class="text-2xl font-bold text-gray-800 mb-2" id="successModalLabel">🎉 Processing Complete!</h3>
-                    <p id="successFileName" class="text-gray-600 mb-4 text-truncate px-4"></p>
-
-                    <!-- Statistics -->
-                    <div class="row mb-4 px-2">
-                        <div class="col-6">
-                            <div class="stat-card">
-                                <div id="successPagesCount" class="stat-value">0</div>
-                                <div class="stat-label">Pages Processed</div>
-                            </div>
-                        </div>
-                        <div class="col-6">
-                            <div class="stat-card">
-                                <div id="successTimeTaken" class="stat-value">0s</div>
-                                <div class="stat-label">Processing Time</div>
-                            </div>
-                        </div>
+                    <div class="stat-card">
+                        <div id="successTimeTaken" class="stat-value">0s</div>
+                        <div class="stat-label">Processing Time</div>
                     </div>
+                </div>
 
-                    <!-- Action Buttons -->
-                    <div class="d-flex gap-3 mb-3">
-                        <button id="viewResultsBtn" class="btn-primary flex-1 py-3">
-                            <i class="fas fa-file-alt mr-2"></i>View Results
-                        </button>
-                        <button id="downloadAllBtn" class="btn-secondary flex-1 py-3">
+                <!-- Action Buttons -->
+                <div class="space-y-4 mb-8">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <button id="downloadAllBtn" class="btn-secondary py-3">
                             <i class="fas fa-download mr-2"></i>Download All
                         </button>
+                        <button id="processNewBtn" class="btn-indigo py-3">
+                            <i class="fas fa-plus mr-2"></i>Process Another File
+                        </button>
                     </div>
 
-                    <!-- Process Another -->
-                    <button id="processNewBtn" class="btn-secondary w-full py-3">
-                        <i class="fas fa-plus mr-2"></i>Process Another File
+                    <button id="closeSuccessPageBtn" class="btn-secondary w-full py-3">
+                        <i class="fas fa-times mr-2"></i>Close
                     </button>
+                </div>
+
+                <!-- Results Preview -->
+                <div id="resultsPreview" class="mt-8 p-6 bg-gray-50 rounded-xl max-h-60 overflow-y-auto">
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="font-bold text-lg">Results Preview</h3>
+                        <div class="flex space-x-2">
+                            <button id="prevResultPage" class="btn-secondary text-sm py-1 px-3">
+                                <i class="fas fa-chevron-left mr-1"></i>Prev
+                            </button>
+                            <span id="resultPageNumber" class="text-sm">Page 1 of <span id="totalResultPages">1</span></span>
+                            <button id="nextResultPage" class="btn-secondary text-sm py-1 px-3">
+                                Next<i class="fas fa-chevron-right ml-1"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="resultsPreviewContent" class="text-left text-sm text-gray-700 whitespace-pre-wrap">
+                        <p class="text-center text-gray-500">Loading results...</p>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
-
-    <!-- Quick Success Actions (Floating) -->
-    <div id="quickSuccessActions" class="position-fixed bottom-4 end-4 p-4 animate__animated animate__bounceInRight" style="z-index: 1050; display: none;">
-        <div class="bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-xl shadow-xl p-4 success-glow transition-all duration-300 hover:shadow-2xl">
-            <div class="text-center mb-3">
-                <i class="fas fa-check-circle text-green-500 text-2xl mb-1"></i>
-                <p class="text-sm font-bold text-gray-800 mb-0">Complete!</p>
-            </div>
-            <div class="d-flex gap-2 justify-center">
-                <button id="quickViewResults" class="btn btn-success btn-sm rounded-full w-10 h-10 flex items-center justify-center p-0 shadow-md hover:shadow-lg transition-all" title="View Results">
-                    <i class="fas fa-eye text-xs"></i>
-                </button>
-                <button id="quickDownload" class="btn btn-primary btn-sm rounded-full w-10 h-10 flex items-center justify-center p-0 shadow-md hover:shadow-lg transition-all" title="Download All">
-                    <i class="fas fa-download text-xs"></i>
-                </button>
-                <button id="quickNewFile" class="btn btn-indigo btn-sm rounded-full w-10 h-10 flex items-center justify-center p-0 shadow-md hover:shadow-lg transition-all" title="New File">
-                    <i class="fas fa-plus text-xs"></i>
-                </button>
-            </div>
-        </div>
-    </div>
-
 </body>
 
 </html>
