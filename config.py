@@ -22,6 +22,35 @@ class Environment(Enum):
     PRODUCTION = "production"
 
 
+# Centralized timeout utility function
+def normalize_timeout(timeout: Any, default: int = 300) -> int:
+    """
+    Normalize timeout value to an integer.
+    
+    This is a centralized utility for converting various timeout formats to integers.
+    Used consistently across all modules to eliminate redundant conversion logic.
+    
+    Args:
+        timeout: Timeout value in various formats (int, str, float)
+        default: Default timeout if conversion fails
+        
+    Returns:
+        Normalized timeout as integer
+    """
+    if timeout is None:
+        return default
+    
+    try:
+        if isinstance(timeout, str):
+            return int(timeout.strip())
+        elif isinstance(timeout, (int, float)):
+            return int(timeout)
+        else:
+            return int(timeout)
+    except (TypeError, ValueError):
+        return default
+
+
 @dataclass
 class ProviderConfig:
     """Provider-specific configuration."""
@@ -33,6 +62,17 @@ class ProviderConfig:
     temperature: float = 0.1  # Low temperature for deterministic OCR output
     max_tokens: int = 8192  # Maximum tokens for response
     system_prompt: str = ""  # Optional system prompt override
+    
+    def __post_init__(self):
+        """Ensure timeout is always an integer."""
+        if self.timeout is not None:
+            try:
+                if isinstance(self.timeout, str):
+                    self.timeout = int(self.timeout)
+                elif not isinstance(self.timeout, int):
+                    self.timeout = int(self.timeout)
+            except (TypeError, ValueError):
+                self.timeout = 300  # Default to 300 seconds
     
     def to_dict(self) -> Dict[str, str]:
         """Convert to dictionary."""
@@ -88,10 +128,15 @@ class FlaskConfig:
 @dataclass
 class OCRConfig:
     """OCR processing configuration."""
-    # Image processing
-    image_max_size: int = 2048
-    image_quality: int = 85
-    compression_threshold_bytes: int = 500000  # 500KB
+    # Image processing - OPTIMIZED FOR SPEED
+    image_scale: float = 1.0  # Rendering scale (1.0 = 72 DPI, 2.0 = 144 DPI)
+    image_max_size: int = 1024  # Max dimension (reduced from 2048 for speed)
+    image_quality: int = 75  # Compression quality (reduced from 85 for speed)
+    compression_threshold_bytes: int = 200000  # 200KB threshold for compression
+    
+    # Parallel processing settings
+    max_workers: int = 4  # Number of parallel workers for page processing
+    parallel_processing: bool = False  # Enable/disable parallel processing (sequential is default)
     
     # Retry settings
     max_retries: int = 3
@@ -108,9 +153,12 @@ class OCRConfig:
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         return {
+            'image_scale': self.image_scale,
             'image_max_size': self.image_max_size,
             'image_quality': self.image_quality,
             'compression_threshold_bytes': self.compression_threshold_bytes,
+            'max_workers': self.max_workers,
+            'parallel_processing': self.parallel_processing,
             'max_retries': self.max_retries,
             'retry_min_wait': self.retry_min_wait,
             'retry_max_wait': self.retry_max_wait,
@@ -169,7 +217,7 @@ class AppConfig:
             'cerebras': ProviderConfig(
                 base_url='https://api.cerebras.ai/v1',
                 api_key='',
-                model='llama-3.3-70b',
+                model='llama3.2-11b-vision-preview',
                 timeout=300,
                 temperature=0.1,
                 max_tokens=8192
@@ -207,6 +255,10 @@ class AppConfig:
             # Update selected provider
             if 'selected_provider' in file_config:
                 config.selected_provider = file_config['selected_provider']
+            
+            # Update parallel processing
+            if 'parallel_processing' in file_config:
+                config.ocr.parallel_processing = bool(file_config['parallel_processing'])
             
             # Update provider configurations
             provider_keys = ['lmstudio', 'ollama', 'gemini', 'cerebras']
@@ -269,6 +321,7 @@ class AppConfig:
             'env': self.env,
             'selected_provider': self.selected_provider,
             'timeout': str(self.providers[self.selected_provider].timeout),
+            'parallel_processing': self.ocr.parallel_processing,
             'qwen_vl_model': self.providers.get('lmstudio', ProviderConfig()).model,
             'ollama_model': self.providers.get('ollama', ProviderConfig()).model
         }

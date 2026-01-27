@@ -1,62 +1,89 @@
-# TODO - OCR Prompt Fix Implementation
+# OCR Codebase Fix Plan - Progress Tracker
 
-## Goal: Fix OCR prompting to extract raw text instead of summaries
+## Phase 1: Critical Issues (Priority 1) - ✅ COMPLETED
 
-### Steps Completed:
-- [x] Analyzed current OCR implementation
-- [x] Researched best practices using exa and context7
-- [x] Created implementation plan
+### 1.1 Fix Success Page Session ID Recovery
+- [x] Update `showSuccessPage()` to properly retrieve `currentSessionId`
+- [x] Update completion callback to pass session_id to success page
+- Location: `templates/index.html`
 
-### Steps To Do:
+### 1.2 Fix Race Conditions in Session Management
+- [x] Add atomic locking in `cancel_session()` method
+- [x] Add atomic locking in `delete_session()` method
+- [x] Ensure thread-safe status checking and updating
+- Location: `session_manager.py`
 
-## Phase 1: Update providers/base.py ✅ COMPLETED
-- [x] 1.1 Add `system_prompt` field to ProviderConfig dataclass
-- [x] 1.2 Add `temperature` field to ProviderConfig dataclass  
-- [x] 1.3 Add `max_tokens` field to ProviderConfig dataclass
-- [x] 1.4 Add OCR-specific system prompt as a class constant
-- [x] 1.5 Update `process_page()` signature to accept system prompt override
+### 1.3 Complete Cerebras Provider Implementation
+- [x] Implement missing `get_best_vision_model()` method
+- [x] Ensure consistent with other providers
+- Location: `providers/cerebras.py`
 
-## Phase 2: Update providers/ollama.py ✅ COMPLETED
-- [x] 2.1 Add class constant for OCR system prompt
-- [x] 2.2 Improve `_get_ocr_prompt()` with stronger, more explicit instructions
-- [x] 2.3 Update `process_page()` to include system prompt in API calls
-- [x] 2.4 Add temperature=0.1 for more deterministic outputs
+### 1.4 Fix Ollama Provider Return Statement
+- [x] Fix incomplete return statement in `get_available_models()`
+- Location: `providers/ollama.py`
 
-## Phase 3: Update ocr_pdf.py ✅ COMPLETED
-- [x] 3.1 Update `run_ocr()` to pass OCR-specific prompts
-- [x] 3.2 Add system prompt configuration from config
+## Phase 2: High Severity Issues (Priority 2) - ✅ COMPLETED
 
-## Phase 4: Update config.py ✅ COMPLETED
-- [x] 4.1 Add default OCR prompts to OCRConfig
-- [x] 4.2 Add temperature settings to provider configs
+### 2.1 Refactor Success Page State Management
+- [x] Add centralized state tracking for success page (AppState object)
+- [x] Add guard conditions to prevent UI conflicts
+- Location: `templates/index.html`
 
-## Phase 5: Testing ✅ COMPLETED
-- [x] 5.1 Test OCR on sample PDF
-- [x] 5.2 Verify raw text extraction vs summarization
+### 2.2 Simplify Results Container Logic
+- [x] Fix mutually exclusive show/hide logic between success page and dashboard
+- Location: `templates/index.html`
+
+### 2.3 Consolidate Timeout Handling
+- [x] Create single utility function in `config.py` (`normalize_timeout`)
+- [x] Remove redundant timeout conversions from `app.py`
+- [x] Remove redundant timeout conversions from `model_utils.py`
+- [x] Remove redundant timeout conversions from provider files
+
+### 2.4 Add Path Traversal Validation
+- [x] Implement directory check using `os.path.realpath()` in download route
+- Location: `app.py`
+
+### 2.5 Secure API Key Storage
+- [x] Changed from localStorage to sessionStorage (cleared on tab close)
+- [x] Added automatic cleanup on page unload
+- Location: `templates/index.html`
+
+## Phase 3: Medium/Low Severity Issues (Priority 3) - ✅ COMPLETED
+
+### 3.1 Remove Redundant Timeout Conversions
+- [x] Clean up duplicate timeout handling patterns in `app.py`
+- Locations: `app.py`, `config.py` (centralized)
 
 ---
 
-## Summary of Changes
+## Summary of Changes Made
 
-### 1. providers/base.py
-- Added `OCR_SYSTEM_PROMPT` class constant with explicit OCR instructions
-- Added `temperature`, `max_tokens`, and `system_prompt` fields to `process_page()` signature
+### Files Modified:
+1. **session_manager.py** - Fixed race conditions with atomic locking
+2. **providers/cerebras.py** - Added missing `get_best_vision_model()` method
+3. **providers/ollama.py** - Fixed incomplete return statement, removed trailing whitespace
+4. **templates/index.html** - Added AppState management, secure API key storage
+5. **app.py** - Added path traversal protection, consolidated timeout handling
+6. **config.py** - Added centralized `normalize_timeout()` utility function
 
-### 2. config.py
-- Added `temperature` (default 0.1), `max_tokens` (default 8192), and `system_prompt` fields to `ProviderConfig`
-- Updated all provider defaults to use temperature=0.1 for deterministic OCR
+### Security Improvements:
+- Path traversal prevention in download route
+- Session-only API key storage (cleared on tab close)
+- Automatic sensitive data cleanup on page unload
 
-### 3. providers/ollama.py
-- Added `OCR_SYSTEM_PROMPT` and `OCR_USER_PROMPT_TEMPLATE` constants
-- Improved `_get_ocr_prompt()` with stronger, more explicit instructions
-- Updated `process_page()` to:
-  - Accept `system_prompt` parameter
-  - Include system prompt in API requests
-  - Use configurable temperature and max_tokens
-  - Support both OpenAI-compatible and native Ollama API endpoints
+### Stability Improvements:
+- Atomic session cancel/delete operations
+- Centralized state management preventing UI conflicts
+- Consistent timeout normalization across all modules
 
-### 4. ocr_pdf.py
-- Updated `ProviderConfig` creation to pass OCR-specific settings from config
-- Fixed bug where `img_bytes` was used before definition
+---
 
+## Testing Checklist After Fixes
+
+- [ ] Upload and process a PDF file
+- [ ] Verify success page shows with correct session data
+- [ ] Verify results can be downloaded
+- [ ] Test concurrent session operations
+- [ ] Verify API keys are not persisted across browser sessions
+- [ ] Test path traversal prevention on download route (try `../../etc/passwd`)
 

@@ -5,33 +5,33 @@ This provider implements the OCRProvider interface for Ollama,
 which provides local LLM inference with vision support.
 """
 
-import base64
 from typing import List, Optional
 
 import requests
 
 from .base import OCRProvider, ProviderConfig
+from .constants import (
+    VISION_KEYWORDS,
+    DEFAULT_BASE_URLS,
+    FALLBACK_MODELS,
+    DEFAULT_MODELS,
+    normalize_timeout,
+    is_vision_model as check_vision_model,
+)
+from model_utils import ModelInfo, encode_image_bytes
 
 
 # Default vision model for Ollama (cloud model for remote access)
-DEFAULT_OLLAMA_MODEL = "qwen2.5-vl:7b-instruct-1of1"
+DEFAULT_OLLAMA_MODEL = DEFAULT_MODELS.get('ollama', 'qwen2.5-vl:7b-instruct-1of1')
 
-# OCR-specific prompts for better text extraction
-OCR_SYSTEM_PROMPT = (
-    "You are an OCR (Optical Character Recognition) engine. "
-    "Your ONLY task is to extract text from images. "
-    "Never summarize, analyze, interpret, or explain the content. "
-    "Return ONLY the raw text content exactly as it appears in the image, "
-    "preserving the original formatting, line breaks, and structure."
-)
+# Cloud Ollama endpoints (use OpenAI-compatible API)
+CLOUD_ENDPOINTS = [
+    'https://cloud.ollama.ai',
+    'https://api.ollama.cloud',
+]
 
-OCR_USER_PROMPT_TEMPLATE = (
-    "Please output only the text content from this image. "
-    "Do not add any explanations, descriptions, summaries, or formatting. "
-    "Extract every word, number, symbol, and punctuation mark exactly as written. "
-    "Preserve the original line breaks, paragraphs, and layout structure.\n"
-    "{page_info}"
-)
+# OpenAI-compatible Ollama endpoints
+OPENAI_COMPATIBLE_SUFFIXES = ['/v1', '/v1/chat', '/v1/chat/completions']
 
 
 class OllamaProvider(OCRProvider):
@@ -44,22 +44,6 @@ class OllamaProvider(OCRProvider):
     
     The provider automatically detects the endpoint type and uses the appropriate API format.
     """
-    
-    # Vision model keywords for detection
-    VISION_KEYWORDS = [
-        'vision', 'vl', 'llava', 'moondream', 'bakllava', 'minicpm',
-        'llava-phi', 'llava-llama3', 'bakllava', 'sharegpt4v',
-        'qwen2.5-vl', 'qwen3-vl', 'internvl', 'pixtral'
-    ]
-    
-    # Cloud Ollama endpoints (use OpenAI-compatible API)
-    CLOUD_ENDPOINTS = [
-        'https://cloud.ollama.ai',
-        'https://api.ollama.cloud',
-    ]
-    
-    # OpenAI-compatible Ollama endpoints
-    OPENAI_COMPATIBLE_SUFFIXES = ['/v1', '/v1/chat', '/v1/chat/completions']
     
     def __init__(
         self,
@@ -80,9 +64,9 @@ class OllamaProvider(OCRProvider):
         # Detect if this is a cloud/OpenAI-compatible endpoint
         is_openai_compatible = False
         if base_url:
-            is_openai_compatible = any(suffix in base_url for suffix in self.OPENAI_COMPATIBLE_SUFFIXES)
+            is_openai_compatible = any(suffix in base_url for suffix in OPENAI_COMPATIBLE_SUFFIXES)
         elif config and config.base_url:
-            is_openai_compatible = any(suffix in config.base_url for suffix in self.OPENAI_COMPATIBLE_SUFFIXES)
+            is_openai_compatible = any(suffix in config.base_url for suffix in OPENAI_COMPATIBLE_SUFFIXES)
         
         if config:
             super().__init__(config)
@@ -90,11 +74,14 @@ class OllamaProvider(OCRProvider):
             # Determine if this is a cloud endpoint
             is_cloud = False
             if base_url:
-                is_cloud = any(endpoint in base_url for endpoint in self.CLOUD_ENDPOINTS)
+                is_cloud = any(endpoint in base_url for endpoint in CLOUD_ENDPOINTS)
             
-            # Use appropriate defaults based on endpoint type
             effective_base_url = base_url or ""
-            effective_timeout = timeout or (600 if is_cloud or is_openai_compatible else 300)
+            effective_timeout = normalize_timeout(timeout)
+            
+            # Use longer timeout for cloud endpoints
+            if is_cloud or is_openai_compatible:
+                effective_timeout = max(effective_timeout, 600)
             
             if base_url:
                 config_obj = ProviderConfig(
@@ -104,7 +91,6 @@ class OllamaProvider(OCRProvider):
                     timeout=effective_timeout
                 )
             else:
-                # Let the base class assign the default base URL
                 config_obj = ProviderConfig(
                     api_key="",  # Ollama doesn't use API keys
                     model=model or DEFAULT_OLLAMA_MODEL,
@@ -132,11 +118,14 @@ class OllamaProvider(OCRProvider):
         """
         # Detect if this is an OpenAI-compatible endpoint
         self._is_openai_compatible = any(
-            suffix in self.config.base_url for suffix in self.OPENAI_COMPATIBLE_SUFFIXES
+            suffix in self.config.base_url for suffix in OPENAI_COMPATIBLE_SUFFIXES
         )
         
         # Check if this is a cloud endpoint
-        is_cloud = any(endpoint in self.config.base_url for endpoint in self.CLOUD_ENDPOINTS)
+        is_cloud = any(endpoint in self.config.base_url for endpoint in CLOUD_ENDPOINTS)
+        
+        # Ensure timeout is an integer
+        self.config.timeout = normalize_timeout(self.config.timeout)
         
         # For cloud endpoints, use a longer timeout
         if is_cloud or self._is_openai_compatible:
@@ -148,20 +137,8 @@ class OllamaProvider(OCRProvider):
     def _is_openai_endpoint(self) -> bool:
         """Check if the configured base URL is an OpenAI-compatible endpoint."""
         return getattr(self, '_is_openai_compatible', False) or any(
-            suffix in self.config.base_url for suffix in self.OPENAI_COMPATIBLE_SUFFIXES
+            suffix in self.config.base_url for suffix in OPENAI_COMPATIBLE_SUFFIXES
         )
-    
-    def _encode_image(self, image_data: bytes) -> str:
-        """
-        Encode image bytes to base64 string.
-        
-        Args:
-            image_data: Raw image bytes
-            
-        Returns:
-            Base64 encoded string
-        """
-        return base64.b64encode(image_data).decode('utf-8')
     
     def _get_ocr_prompt(self, page_number: int) -> str:
         """
@@ -173,20 +150,18 @@ class OllamaProvider(OCRProvider):
         Returns:
             OCR prompt string
         """
-        page_info = f"Page {page_number}"
-        return OCR_USER_PROMPT_TEMPLATE.format(page_info=page_info)
+        return (
+            "Perform precise optical character recognition on this document image. "
+            "Extract ALL text content with exact formatting, spacing, and structure preservation. "
+            "Include all symbols, numbers, and punctuation as they appear. "
+            "Do not summarize, analyze, or add commentary. "
+            "Return only the raw text content.\n"
+            f"Document Page {page_number}:"
+        )
 
-    def process_page(self, image_data: bytes, prompt: str = None, system_prompt: str = None) -> str:
+    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None) -> str:
         """
-        Process a single page image and extract text.
-
-        Args:
-            image_data: Raw image bytes (PNG, JPEG, etc.)
-            prompt: Optional custom prompt for OCR
-            system_prompt: Optional system prompt override for OCR behavior
-
-        Returns:
-            Extracted text content
+        Process a single page image and extract text with retry logic.
         """
         if not self._initialized:
             if not self.initialize():
@@ -196,143 +171,93 @@ class OllamaProvider(OCRProvider):
         page_number = 1
         if prompt and "Page " in prompt:
             try:
-                page_number = int(prompt.split("Page ")[1].split(":")[0])
+                page_number_str = prompt.split("Page ")[1].split(":")[0]
+                page_number = int(page_number_str)
             except (ValueError, IndexError):
                 pass
 
-        ocr_prompt = prompt or self._get_ocr_prompt(page_number)
+        ocr_prompt = self._get_ocr_prompt(page_number)
+        if prompt and prompt != f"Page {page_number}:":
+            ocr_prompt += f"\n\nContext: {prompt}"
         
-        # Get system prompt - use override, config, or default
         effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
-
-        # Encode image to base64
-        img64 = self._encode_image(image_data)
-
-        # Get temperature from config (default 0.1 for deterministic OCR)
+        img64 = encode_image_bytes(image_data)
         temperature = getattr(self.config, 'temperature', 0.1)
-        
-        # Get max_tokens from config (default 8192 for longer documents)
         max_tokens = getattr(self.config, 'max_tokens', 8192)
 
-        # Check if this is an OpenAI-compatible endpoint
-        if self._is_openai_endpoint():
-            # Use OpenAI-compatible API for cloud endpoints
-            headers = {
-                "Authorization": f"Bearer {self.config.api_key}",
-                "Content-Type": "application/json"
-            }
+        def _do_request():
+            if self._is_openai_endpoint():
+                headers = {"Authorization": f"Bearer {self.config.api_key}", "Content-Type": "application/json"}
+                messages = []
+                if effective_system_prompt:
+                    messages.append({"role": "system", "content": effective_system_prompt})
+                messages.append({
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": ocr_prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img64}"}},
+                    ],
+                })
+                payload = {"model": self.model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+                url = f"{self.config.base_url}/chat/completions"
+                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout)
+                if response.status_code != 200:
+                    raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
+                return response.json()["choices"][0]["message"]["content"]
+            else:
+                headers = {"Content-Type": "application/json"}
+                messages = []
+                if effective_system_prompt:
+                    messages.append({"role": "system", "content": effective_system_prompt})
+                messages.append({"role": "user", "content": ocr_prompt, "images": [img64]})
+                payload = {"model": self.model, "messages": messages, "stream": False, "options": {"temperature": temperature, "num_predict": max_tokens}}
+                url = f"{self.config.base_url}/api/chat"
+                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout)
+                if response.status_code != 200:
+                    raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
+                return response.json()["message"]["content"]
 
-            # Build messages with system prompt if provided
-            messages = []
-            if effective_system_prompt:
-                messages.append({"role": "system", "content": effective_system_prompt})
-            
-            messages.append({
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": ocr_prompt},
-                    {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img64}"}},
-                ],
-            })
+        try:
+            return self._with_retry(_do_request)
+        except Exception as e:
+            raise RuntimeError(f"Ollama OCR processing failed after retries: {e}")
 
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "max_tokens": max_tokens,
-                "temperature": temperature
-            }
-
-            url = f"{self.config.base_url}/chat/completions"
-
-            response = requests.post(
-                url,
-                headers=headers,
-                json=payload,
-                timeout=self.config.timeout
-            )
-
-            if response.status_code != 200:
-                raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
-
-            response_data = response.json()
-            return response_data["choices"][0]["message"]["content"]
-
-        else:
-            # Use native Ollama API for local endpoints
-            headers = {
-                "Content-Type": "application/json"
-            }
-
-            # Build messages with system prompt if provided
-            messages = []
-            if effective_system_prompt:
-                messages.append({"role": "system", "content": effective_system_prompt})
-            
-            messages.append({
-                "role": "user",
-                "content": ocr_prompt,
-                "images": [img64]
-            })
-
-            payload = {
-                "model": self.model,
-                "messages": messages,
-                "stream": False,
-                "options": {
-                    "temperature": temperature,
-                    "num_predict": max_tokens
-                }
-            }
-
-            url = f"{self.config.base_url}/api/chat"
-
-            response = requests.post(
-                url,
-                headers=headers,
-                json=payload,
-                timeout=self.config.timeout
-            )
-
-            if response.status_code != 200:
-                raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
-
-            response_data = response.json()
-            return response_data["message"]["content"]
-
-    def get_available_models(self) -> List[str]:
+    def get_available_models(self, test_vision_capabilities: bool = True) -> List[ModelInfo]:
         """
-        Get list of available models from Ollama.
+        Get list of available models from Ollama with vision capability detection.
+
+        Args:
+            test_vision_capabilities: If True, test actual vision capabilities
 
         Returns:
-            List of model identifiers
+            List of ModelInfo objects
         """
         try:
-            # Check if this is an OpenAI-compatible endpoint
             if self._is_openai_endpoint():
                 # For OpenAI-compatible endpoints, we can't list models
-                # Return a default list or empty list
-                return [self.model] if self.model else []
+                model_names = [self.model] if self.model else []
             else:
                 # Use native Ollama API to list models
                 url = f"{self.config.base_url}/api/tags"
-
-                headers = {
-                    "Content-Type": "application/json"
-                }
-
-                response = requests.get(
-                    url,
-                    headers=headers,
-                    timeout=self.config.timeout
-                )
+                response = requests.get(url, headers={"Content-Type": "application/json"}, timeout=self.config.timeout)
 
                 if response.status_code != 200:
                     print(f"Error fetching models from Ollama: {response.status_code} - {response.text}")
                     return []
 
                 response_data = response.json()
-                models = [model['name'] for model in response_data.get('models', [])]
-                return models
+                model_names = [model['name'] for model in response_data.get('models', [])]
+
+            # Convert to ModelInfo objects with vision detection
+            model_infos = []
+            for model_name in model_names:
+                # Use shared vision detection from constants
+                is_vision = check_vision_model(model_name)
+
+                model_info = ModelInfo(id=model_name, is_vision=is_vision)
+                model_infos.append(model_info)
+
+            return model_infos
         except Exception as e:
             print(f"Error fetching models from Ollama: {e}")
             return []
@@ -347,13 +272,8 @@ class OllamaProvider(OCRProvider):
         Returns:
             True if model supports vision, False otherwise
         """
-        model_id_lower = model_id.lower()
-
-        # Check for vision keywords in model ID
-        if any(keyword in model_id_lower for keyword in self.VISION_KEYWORDS):
-            return True
-
-        return False
+        # Use shared vision detection from constants
+        return check_vision_model(model_id)
 
     def health_check(self) -> bool:
         """
@@ -363,46 +283,13 @@ class OllamaProvider(OCRProvider):
             True if provider is healthy, False otherwise
         """
         try:
-            # Check if this is an OpenAI-compatible endpoint
             if self._is_openai_endpoint():
-                # For OpenAI-compatible endpoints, try to list models or ping
-                headers = {
-                    "Authorization": f"Bearer {self.config.api_key}",
-                    "Content-Type": "application/json"
-                }
-
-                # Try to list models as a health check
-                response = requests.get(
-                    f"{self.config.base_url}/models",
-                    headers=headers,
-                    timeout=min(self.config.timeout, 30)  # Shorter timeout for health check
-                )
-
-                return response.status_code in [200, 401]  # 401 means API is reachable but key invalid
+                headers = {"Authorization": f"Bearer {self.config.api_key}", "Content-Type": "application/json"}
+                response = requests.get(f"{self.config.base_url}/models", headers=headers, timeout=min(self.config.timeout, 30))
+                return response.status_code in [200, 401]
             else:
-                # For native Ollama API, ping the /api/tags endpoint
-                response = requests.get(
-                    f"{self.config.base_url}/api/tags",
-                    timeout=min(self.config.timeout, 30)  # Shorter timeout for health check
-                )
-
-                # If successful, also check if the configured model is available
-                if response.status_code == 200:
-                    try:
-                        response_data = response.json()
-                        available_models = [model['name'] for model in response_data.get('models', [])]
-
-                        # Check if the configured model is in the available models
-                        if self.model and self.model not in available_models:
-                            # Model not available locally, but service is running
-                            print(f"Warning: Model '{self.model}' not found in local Ollama. Available models: {available_models[:5]}...")
-                            # Still return True as the service is accessible, but warn about model mismatch
-                            return True
-                    except Exception:
-                        # If parsing fails, just return based on status code
-                        pass
-
-                return response.status_code in [200, 401]  # 401 means API is reachable but key invalid
+                response = requests.get(f"{self.config.base_url}/api/tags", timeout=min(self.config.timeout, 30))
+                return response.status_code in [200, 401]
         except Exception as e:
             print(f"Ollama health check failed: {e}")
             return False
@@ -410,73 +297,28 @@ class OllamaProvider(OCRProvider):
     def warmup(self) -> bool:
         """
         Warm up the provider by sending a test request.
-        This ensures the connection is established and working.
 
         Returns:
             True if warmup successful, False otherwise
         """
         try:
-            # Send a simple test request to check if the provider is responsive
             if self._is_openai_endpoint():
-                # For OpenAI-compatible endpoints
-                headers = {
-                    "Authorization": f"Bearer {self.config.api_key}",
-                    "Content-Type": "application/json"
-                }
-
-                payload = {
-                    "model": self.model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": "Hello, are you there?"
-                        }
-                    ],
-                    "max_tokens": 10
-                }
-
+                headers = {"Authorization": f"Bearer {self.config.api_key}", "Content-Type": "application/json"}
+                payload = {"model": self.model, "messages": [{"role": "user", "content": "Hello, are you there?"}], "max_tokens": 10}
                 url = f"{self.config.base_url}/chat/completions"
-
-                response = requests.post(
-                    url,
-                    headers=headers,
-                    json=payload,
-                    timeout=min(self.config.timeout, 30)  # Use shorter timeout for warmup
-                )
-
+                response = requests.post(url, headers=headers, json=payload, timeout=min(self.config.timeout, 30))
                 return response.status_code == 200
             else:
-                # For native Ollama API
-                headers = {
-                    "Content-Type": "application/json"
-                }
-
-                payload = {
-                    "model": self.model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": "Hello, are you there?"
-                        }
-                    ],
-                    "stream": False
-                }
-
+                headers = {"Content-Type": "application/json"}
+                payload = {"model": self.model, "messages": [{"role": "user", "content": "Hello, are you there?"}], "stream": False}
                 url = f"{self.config.base_url}/api/chat"
-
-                response = requests.post(
-                    url,
-                    headers=headers,
-                    json=payload,
-                    timeout=min(self.config.timeout, 30)  # Use shorter timeout for warmup
-                )
-
+                response = requests.post(url, headers=headers, json=payload, timeout=min(self.config.timeout, 30))
                 return response.status_code == 200
         except Exception as e:
             print(f"Ollama warmup failed: {e}")
             return False
 
-    def get_best_vision_model(self, fallback: str = None) -> str:
+    def get_best_vision_model(self, fallback: Optional[str] = None) -> str:
         """
         Find the best available vision model.
 
@@ -486,13 +328,11 @@ class OllamaProvider(OCRProvider):
         Returns:
             Best vision model ID or fallback
         """
-        models = self.get_available_models()
-
-        # Filter for vision models
-        vision_models = [m for m in models if self.is_vision_model(m)]
+        model_infos = self.get_available_models()
+        vision_models = [mi.id for mi in model_infos if mi.is_vision]
 
         if vision_models:
-            print(f"Found vision models: {vision_models[:5]}")  # Limit output
+            print(f"Found vision models: {vision_models[:5]}")
             return vision_models[0]
 
         print("No auto-detected vision models found. Using fallback.")

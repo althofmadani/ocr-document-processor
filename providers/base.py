@@ -14,6 +14,18 @@ import sys
 # This imports the full ProviderConfig with temperature, max_tokens, system_prompt fields
 from config import ProviderConfig as BaseProviderConfig
 
+# Import ModelInfo and encode_image from model_utils
+from model_utils import ModelInfo, encode_image
+
+# Import shared constants to eliminate redundancy
+# Direct import from constants module to avoid circular dependency with __init__.py
+from providers.constants import (
+    OCR_SYSTEM_PROMPT as SHARED_OCR_SYSTEM_PROMPT,
+    DEFAULT_BASE_URLS,
+    DEFAULT_API_KEYS,
+    normalize_timeout,
+)
+
 # Keep local ProviderConfig for backward compatibility
 # This ensures all providers use the same full ProviderConfig from config.py
 ProviderConfig = BaseProviderConfig
@@ -54,21 +66,13 @@ class OCRProvider(ABC):
     - health_check(): Verify provider connectivity
     """
     
-    DEFAULT_BASE_URLS = {
-        'lmstudio': 'http://localhost:1234/v1',
-        'ollama': 'http://localhost:11434',
-        'gemini': 'https://generativelanguage.googleapis.com/v1beta',
-        'cerebras': 'https://api.cerebras.ai/v1',
-    }
+    # Note: Gemini SDK handles base URLs automatically
+    # No base_url needed for gemini - uses official SDK
+    # DEFAULT_BASE_URLS imported from providers/constants.py
     
     # Default OCR system prompt for consistent text extraction
-    OCR_SYSTEM_PROMPT = (
-        "You are an OCR (Optical Character Recognition) engine. "
-        "Your ONLY task is to extract text from images. "
-        "Never summarize, analyze, interpret, or explain the content. "
-        "Return ONLY the raw text content exactly as it appears in the image, "
-        "preserving the original formatting, line breaks, and structure."
-    )
+    # Uses shared constant from providers/constants.py
+    OCR_SYSTEM_PROMPT = SHARED_OCR_SYSTEM_PROMPT
     
     def __init__(self, config: Optional[ProviderConfig] = None):
         """
@@ -82,7 +86,7 @@ class OCRProvider(ABC):
             # Apply default base URL if none was provided in config
             if not self.config.base_url:
                 provider_name = self.__class__.__name__.lower().replace('provider', '')
-                default_base_url = self.DEFAULT_BASE_URLS.get(provider_name, "")
+                default_base_url = DEFAULT_BASE_URLS.get(provider_name, "")
                 self.config.base_url = default_base_url
             
             # Apply default API key if none was provided in config
@@ -93,7 +97,7 @@ class OCRProvider(ABC):
         else:
             # Determine provider name from the class name
             provider_name = self.__class__.__name__.lower().replace('provider', '')
-            default_base_url = self.DEFAULT_BASE_URLS.get(provider_name, "")
+            default_base_url = DEFAULT_BASE_URLS.get(provider_name, "")
             
             # Set default API key based on provider
             default_api_key = self._get_default_api_key(provider_name)
@@ -112,10 +116,45 @@ class OCRProvider(ABC):
         Returns:
             Default API key for the provider
         """
-        default_keys = {
-            'lmstudio': 'lm-studio',
-        }
-        return default_keys.get(provider_name, "")
+        return DEFAULT_API_KEYS.get(provider_name, "")
+    
+    def _with_retry(self, func, *args, **kwargs):
+        """
+        Execute a function with exponential backoff retry for transient errors.
+        """
+        import time
+        import random
+        from exceptions import ProviderConnectionError, ProviderError
+        
+        max_retries = kwargs.pop('max_retries', 3)
+        base_delay = 2
+        
+        for attempt in range(max_retries):
+            try:
+                return func(*args, **kwargs)
+            except Exception as e:
+                # If it's the last attempt, raise the error
+                if attempt == max_retries - 1:
+                    raise
+                
+                # Identify transient errors that are worth retrying
+                error_msg = str(e).lower()
+                transient_indicators = [
+                    'rate limit', '429', 'timeout', 'connection', '500', '502', '503', '504',
+                    'overloaded', 'service unavailable', 'deadline exceeded'
+                ]
+                
+                is_transient = any(indicator in error_msg for indicator in transient_indicators)
+                
+                if not is_transient:
+                    raise
+                
+                # Calculate delay with jitter: base * 2^attempt + random
+                delay = base_delay * (2 ** attempt) + random.uniform(0, 1)
+                
+                # Log the retry (using print as a simple fallback if logger isn't available)
+                print(f"Transient error: {e}. Retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries})...")
+                time.sleep(delay)
     
     @property
     def client(self):
@@ -133,7 +172,7 @@ class OCRProvider(ABC):
         pass
     
     @abstractmethod
-    def process_page(self, image_data: bytes, prompt: str = None, system_prompt: str = None) -> str:
+    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None) -> str:
         """
         Process a single page image and extract text.
         
@@ -151,7 +190,7 @@ class OCRProvider(ABC):
         self,
         page_images: List[bytes],
         progress_callback=None,
-        prompt: str = None
+        prompt: Optional[str] = None
     ) -> OCRResponse:
         """
         Process multiple page images.
@@ -210,12 +249,15 @@ class OCRProvider(ABC):
         )
     
     @abstractmethod
-    def get_available_models(self) -> List[str]:
+    def get_available_models(self, test_vision_capabilities: bool = True) -> List[ModelInfo]:
         """
-        Get list of available models from the provider.
-        
+        Get list of available models from the provider with vision capability detection.
+
+        Args:
+            test_vision_capabilities: If True, test actual vision capabilities
+
         Returns:
-            List of model identifiers
+            List of ModelInfo objects
         """
         pass
     
@@ -241,6 +283,24 @@ class OCRProvider(ABC):
             True if provider is healthy, False otherwise
         """
         pass
+
+    def get_best_vision_model(self, fallback: Optional[str] = None) -> str:
+        """
+        Find the best available vision model.
+        
+        Args:
+            fallback: Fallback model if none found
+            
+        Returns:
+            Best vision model ID or fallback
+        """
+        model_infos = self.get_available_models()
+        vision_models = [mi.id for mi in model_infos if mi.is_vision]
+        
+        if vision_models:
+            return vision_models[0]
+        
+        return fallback or (self.config.model if self.config else "")
 
     def warmup(self) -> bool:
         """
