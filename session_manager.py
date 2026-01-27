@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from typing import Dict, Optional, Any
 from pathlib import Path
 import shutil
+import random
+import string
 
 
 class Session:
@@ -95,7 +97,12 @@ class SessionManager:
 
     def create_session(self) -> Session:
         """Create a new session and its document directory."""
-        session_id = str(uuid.uuid4())
+        # Generate a simple session ID, ensuring it's unique
+        session_id = generate_simple_session_id()
+        # Make sure the session ID is unique by checking existing sessions
+        while session_id in self.sessions:
+            session_id = generate_simple_session_id()
+
         session = Session(session_id, self.ttl_minutes)
 
         # Create session-specific directory for documents
@@ -193,6 +200,13 @@ class SessionManager:
 
         thread = threading.Thread(target=cleanup_loop, daemon=True)
         thread.start()
+
+
+def generate_simple_session_id() -> str:
+    """Generate a simple, human-readable session ID."""
+    # Create a 6-character alphanumeric ID
+    letters_and_digits = string.ascii_lowercase + string.digits
+    return ''.join(random.choice(letters_and_digits) for _ in range(6))
 
 
 # Global session manager instance
