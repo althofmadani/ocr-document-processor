@@ -250,13 +250,25 @@ def _register_routes(app: Flask) -> None:
         zip_files = glob.glob('ocr_results*.zip')
         config = get_app_config()
         max_age = config.ocr.zip_cleanup_hours * 3600
-        
+
         for zip_file in zip_files:
             try:
                 file_age = os.path.getmtime(zip_file)
                 if (datetime.now().timestamp() - file_age) > max_age:
                     os.remove(zip_file)
                     print(f"Removed orphaned zip file: {zip_file}")
+            except Exception as e:
+                print(f"Error removing zip file {zip_file}: {e}")
+
+    def cleanup_all_zip_files():
+        """Remove ALL zip files (for immediate cleanup)."""
+        import glob
+        zip_files = glob.glob('ocr_results*.zip')
+
+        for zip_file in zip_files:
+            try:
+                os.remove(zip_file)
+                print(f"Removed zip file: {zip_file}")
             except Exception as e:
                 print(f"Error removing zip file {zip_file}: {e}")
     
@@ -1194,6 +1206,7 @@ app = create_app()
 # Perform cleanup when the app starts
 with app.app_context():
     cleanup_uploaded_files()
+    cleanup_all_zip_files()  # Also clean up any leftover zip files
 
 
 if __name__ == '__main__':
