@@ -260,18 +260,6 @@ def _register_routes(app: Flask) -> None:
             except Exception as e:
                 print(f"Error removing zip file {zip_file}: {e}")
 
-    def cleanup_all_zip_files():
-        """Remove ALL zip files (for immediate cleanup)."""
-        import glob
-        zip_files = glob.glob('ocr_results*.zip')
-
-        for zip_file in zip_files:
-            try:
-                os.remove(zip_file)
-                print(f"Removed zip file: {zip_file}")
-            except Exception as e:
-                print(f"Error removing zip file {zip_file}: {e}")
-    
     # Cleanup old tasks periodically
     def start_cleanup_scheduler():
         """Start background task for cleanup."""
@@ -1199,6 +1187,18 @@ def cleanup_uploaded_files():
             print(f"Cleaned up session directory: {session_dir}")
         except Exception as e:
             print(f"Error cleaning up session directory {session_dir}: {e}")
+
+def cleanup_all_zip_files():
+    """Remove ALL zip files (for immediate cleanup)."""
+    import glob
+    zip_files = glob.glob('ocr_results*.zip')
+
+    for zip_file in zip_files:
+        try:
+            os.remove(zip_file)
+            print(f"Removed zip file: {zip_file}")
+        except Exception as e:
+            print(f"Error removing zip file {zip_file}: {e}")
 
 # Create app instance for development
 app = create_app()
