@@ -22,6 +22,35 @@ class Environment(Enum):
     PRODUCTION = "production"
 
 
+# Centralized timeout utility function
+def normalize_timeout(timeout: Any, default: int = 300) -> int:
+    """
+    Normalize timeout value to an integer.
+    
+    This is a centralized utility for converting various timeout formats to integers.
+    Used consistently across all modules to eliminate redundant conversion logic.
+    
+    Args:
+        timeout: Timeout value in various formats (int, str, float)
+        default: Default timeout if conversion fails
+        
+    Returns:
+        Normalized timeout as integer
+    """
+    if timeout is None:
+        return default
+    
+    try:
+        if isinstance(timeout, str):
+            return int(timeout.strip())
+        elif isinstance(timeout, (int, float)):
+            return int(timeout)
+        else:
+            return int(timeout)
+    except (TypeError, ValueError):
+        return default
+
+
 @dataclass
 class ProviderConfig:
     """Provider-specific configuration."""

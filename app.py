@@ -24,7 +24,7 @@ from flask import (
 
 from config import (
     get_config, AppConfig, init_directories,
-    generate_secret_key
+    generate_secret_key, normalize_timeout
 )
 from exceptions import (
     OCRException, FileUploadError, InvalidFileError, 
@@ -370,12 +370,8 @@ def _register_routes(app: Flask) -> None:
                 session.increment_reference_count()
 
         try:
-            # Ensure the timeout is an integer before passing it to run_ocr
-            timeout_int = provider_config.timeout
-            if isinstance(provider_config.timeout, str):
-                timeout_int = int(provider_config.timeout)
-            elif not isinstance(provider_config.timeout, int):
-                timeout_int = int(provider_config.timeout)
+            # Use centralized timeout normalization
+            timeout_int = normalize_timeout(provider_config.timeout)
 
             run_ocr(
                 pdf_path,
@@ -552,12 +548,8 @@ def _register_routes(app: Flask) -> None:
         
         # Validate provider can be initialized
         try:
-            # Ensure timeout is an integer, converting from string if necessary
-            timeout_int = timeout
-            if isinstance(timeout, str):
-                timeout_int = int(timeout)
-            elif not isinstance(timeout, int):
-                timeout_int = int(timeout)
+            # Use centralized timeout normalization
+            timeout_int = normalize_timeout(provider_config.timeout)
             
             pc = ProviderConfig(
                 base_url=base_url,
@@ -958,13 +950,28 @@ def _register_routes(app: Flask) -> None:
         """Download a single result file."""
         results_dir = 'ocr_output'
         full_path = os.path.join(results_dir, filepath)
-
-        if not os.path.exists(full_path):
-            return jsonify({'error': 'File not found'}), 404
+        
+        # Security: Prevent path traversal attacks
+        # Get the real path and verify it's within the results directory
+        try:
+            real_base_dir = os.path.realpath(results_dir)
+            real_file_path = os.path.realpath(full_path)
+            
+            # Check if the resolved path is within the allowed directory
+            if not real_file_path.startswith(real_base_dir + os.sep):
+                return jsonify({'error': 'Invalid file path'}), 403
+            
+            # Check if file exists and is within bounds
+            if not os.path.exists(real_file_path):
+                return jsonify({'error': 'File not found'}), 404
+                
+        except (ValueError, OSError) as e:
+            print(f"Path validation error: {e}")
+            return jsonify({'error': 'Invalid file path'}), 400
 
         # Extract directory and filename
-        directory = os.path.dirname(full_path)
-        filename = os.path.basename(full_path)
+        directory = os.path.dirname(real_file_path)
+        filename = os.path.basename(real_file_path)
 
         return send_from_directory(directory, filename, as_attachment=True)
 
@@ -1063,11 +1070,8 @@ def _register_routes(app: Flask) -> None:
         effective_api_key = api_key if api_key and api_key.strip() else config_api_key
         effective_timeout = request_timeout if request_timeout else config_timeout
         
-        # Ensure timeout is an integer
-        try:
-            effective_timeout = int(effective_timeout)
-        except (ValueError, TypeError):
-            effective_timeout = 300
+        # Use centralized timeout normalization
+        effective_timeout = normalize_timeout(effective_timeout, 300)
 
         print(f"[DEBUG] Effective values - base_url: {repr(effective_base_url)}, timeout: {effective_timeout}")
         print(f"[DEBUG] Has api_key: {bool(effective_api_key)}")

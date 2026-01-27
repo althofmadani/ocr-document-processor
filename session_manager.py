@@ -127,43 +127,70 @@ class SessionManager:
         """Delete a session and clean up its resources."""
         with self.lock:
             session = self.sessions.get(session_id)
-            if session:
+            if not session:
+                return False
+            
+            # Use session's internal lock for atomic reference count check
+            with session.lock:
                 # Check if session has active references
                 if not session.can_delete():
                     # Session still has active processing, don't delete yet
-                    # Mark as cancelled but keep it around until references are released
+                    # Mark as cancelled_pending
                     session.set_status('cancelled_pending')
                     return False
 
-                # Remove from sessions dict
+                # Remove from sessions dict (still under manager lock)
                 session = self.sessions.pop(session_id, None)
                 if session:
-                    # Clean up documents associated with this session
-                    for doc_path in session.documents:
-                        try:
-                            if os.path.exists(doc_path):
-                                os.remove(doc_path)
-                        except Exception:
-                            pass  # Ignore errors during cleanup
-
-                    # Also try to remove the session's document directory if it exists
-                    session_dir = self._get_session_dir(session_id)
-                    if os.path.exists(session_dir):
-                        try:
-                            shutil.rmtree(session_dir)
-                        except Exception:
-                            pass  # Ignore errors during cleanup
-
+                    # Clean up resources (outside session lock to avoid deadlock)
+                    self._cleanup_session_resources(session)
                     return True
             return False
 
     def cancel_session(self, session_id: str) -> bool:
         """Cancel a session and clean up its resources."""
-        session = self.get_session(session_id)
-        if session:
-            session.set_status('cancelled')
-            return self.delete_session(session_id)
-        return False
+        with self.lock:
+            session = self.sessions.get(session_id)
+            if not session:
+                return False
+            
+            # Use session's internal lock for atomic status update
+            with session.lock:
+                # Check if already cancelled or pending deletion
+                if session.status in ['cancelled', 'cancelled_pending']:
+                    return False
+                
+                session.set_status('cancelled')
+                
+                # Check if can delete immediately (no active references)
+                if session.can_delete():
+                    # Remove from sessions dict
+                    self.sessions.pop(session_id, None)
+                    # Clean up resources
+                    self._cleanup_session_resources(session)
+                    return True
+                else:
+                    # Mark as cancelled_pending, will be cleaned up later
+                    session.set_status('cancelled_pending')
+                    return True
+    
+    def _cleanup_session_resources(self, session: Session) -> None:
+        """Clean up resources associated with a session."""
+        # Clean up documents associated with this session
+        for doc_path in session.documents:
+            try:
+                if os.path.exists(doc_path):
+                    os.remove(doc_path)
+            except Exception:
+                pass  # Ignore errors during cleanup
+
+        # Also try to remove the session's document directory if it exists
+        session_dir = self._get_session_dir(session.id)
+        if os.path.exists(session_dir):
+            try:
+                shutil.rmtree(session_dir)
+            except Exception:
+                pass  # Ignore errors during cleanup
 
     def cleanup_expired_sessions(self) -> int:
         """Clean up all expired sessions."""

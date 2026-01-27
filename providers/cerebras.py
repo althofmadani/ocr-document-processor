@@ -207,6 +207,32 @@ class CerebrasProvider(OCRProvider):
         # Use shared vision detection from constants
         return check_vision_model(model_id)
 
+    def get_best_vision_model(self, fallback: Optional[str] = None) -> str:
+        """
+        Find the best available vision model.
+
+        Args:
+            fallback: Fallback model if none found
+
+        Returns:
+            Best vision model ID or fallback
+        """
+        model_infos = self.get_available_models()
+        vision_models = [mi.id for mi in model_infos if mi.is_vision]
+
+        if vision_models:
+            print(f"Found vision models: {vision_models[:5]}")
+            # Prefer known good vision models
+            preferred_order = ['llama3.2-11b-vision', 'qwen-vl', 'llava']
+            for pref in preferred_order:
+                for vm in vision_models:
+                    if pref in vm.lower():
+                        return vm
+            return vision_models[0]
+
+        print("No auto-detected vision models found. Using fallback.")
+        return fallback or self.model
+
     def health_check(self) -> bool:
         """
         Check if Cerebras is accessible.
