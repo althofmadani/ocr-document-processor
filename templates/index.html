@@ -1824,10 +1824,6 @@
                             return;
                         }
 
-                        // Show results container
-                        progressContainer.addClass('hidden');
-                        resultsContainer.removeClass('hidden');
-
                         // Only show upload area if there's no active session/task
                         if (!currentTaskId && !currentSessionId) {
                             uploadArea.show();
@@ -1909,7 +1905,7 @@
                     console.error('Error loading results:', error);
                     statusMessage.text('Error loading results: ' + (xhr.responseJSON?.error || error));
                     showToast('Error loading results', 'error');
-                    
+
                     // Add log entry
                     addLogEntry('[ERROR]', 'Error loading results: ' + (xhr.responseJSON?.error || error), 'red-400');
                 });
@@ -2353,8 +2349,8 @@
                         console.log('Could not clear results on page load:', xhr);
                     });
 
-                    // Only load results if there's no active task and success page is not shown
-                    loadResults();
+                    // Don't load results on page load to prevent showing old results
+                    // Results should only be shown after successful processing or when explicitly requested
                 }
                 // If there is an active task, checkForExistingTask will handle showing the appropriate UI
                 // including the success page if the task is completed
@@ -2858,9 +2854,16 @@
 
             function hideSuccessPage() {
                 $('#successPage').addClass('hidden');
-                
+
                 // Use centralized state management to update UI
                 AppState.hideSuccessPage();
+
+                // Clear results when hiding success page to prevent them from showing again
+                $.post('/results/clear', function (response) {
+                    console.log('Results cleared when closing success page');
+                }).fail(function (xhr) {
+                    console.log('Could not clear results when closing success page:', xhr);
+                });
 
                 // Show dashboard content
                 $('.dashboard-content').show();

@@ -2,7 +2,7 @@
     "env": "development",
     "selected_provider": "ollama",
     "timeout": "600",
-    "parallel_processing": false,
+    "parallel_processing": true,
     "qwen_vl_model": "qwen/qwen3-vl-8b",
     "ollama_model": "gemma3:27b-cloud",
     "lmstudio_base_url": "http://localhost:1234/v1",
