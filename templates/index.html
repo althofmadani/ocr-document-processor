@@ -732,11 +732,11 @@
         </div> <!-- Close dashboard-content -->
 
         <!-- Toast Container for notifications -->
-        <div class="fixed top-0 right-0 p-3" style="z-index: 9999; margin-top: 64px;">
+        <div id="toastContainer" class="fixed top-0 right-0 p-3 hidden" style="z-index: 9999; margin-top: 64px;">
             <div id="liveToast" class="toast bg-white rounded-lg shadow-lg border-0" role="alert" aria-live="assertive" aria-atomic="true">
                 <div class="flex items-center">
                     <div id="toastMessage" class="py-3 px-4 flex-grow"></div>
-                    <button type="button" class="close-btn text-white bg-transparent ml-2 self-center" data-bs-dismiss="toast" aria-label="Close">
+                    <button type="button" class="close-btn text-gray-500 bg-transparent ml-2 self-center" data-bs-dismiss="toast" aria-label="Close">
                         <i class="fas fa-times"></i>
                     </button>
                 </div>
@@ -778,6 +778,7 @@
                 if (type === 'error' || type === 'warning') {
                     const toastEl = document.getElementById('liveToast');
                     const toastBody = document.getElementById('toastMessage');
+                    const toastContainer = document.getElementById('toastContainer');
 
                     toastBody.textContent = message;
 
@@ -799,8 +800,16 @@
                         toastBody.className = 'py-3 px-4 flex-grow text-blue-700';
                     }
 
+                    // Show the toast container
+                    toastContainer.classList.remove('hidden');
+
                     const toast = new bootstrap.Toast(toastEl, { delay: 4000 });
                     toast.show();
+
+                    // Hide the container when the toast is hidden
+                    toastEl.addEventListener('hidden.bs.toast', function() {
+                        toastContainer.classList.add('hidden');
+                    });
                 }
                 // Don't show success/info toasts during processing - they are distracting
                 // The success modal will show on completion instead
@@ -2861,16 +2870,16 @@
 
     <!-- Success Page View -->
     <div id="successPage" class="hidden fixed inset-0 bg-gradient-to-br from-green-50 to-emerald-100 z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-visible relative" style="overflow: visible !important;">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl relative" style="overflow: visible !important; max-height: 90vh; overflow-y-auto;">
             <!-- Close Button at Top Right -->
-            <button id="closeSuccessPageBtn" class="absolute top-4 right-4 text-gray-500 hover:text-gray-700 text-xl">
+            <button id="closeSuccessPageBtn" class="absolute top-4 right-4 text-gray-500 hover:text-gray-700 text-xl z-50">
                 <i class="fas fa-times"></i>
             </button>
 
-            <div class="p-8 text-center">
+            <div class="p-8 text-center relative" style="overflow: visible;">
                 <!-- Success Animation -->
-                <div class="success-animation-wrapper mb-6">
-                    <svg class="success-checkmark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" style="overflow: visible;">
+                <div class="relative mb-6" style="min-height: 200px; display: flex; justify-content: center; align-items: center; overflow: visible !important; z-index: 10;">
+                    <svg class="success-checkmark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width: 120px; height: 120px; overflow: visible; z-index: 20;">
                         <circle cx="50" cy="50" r="45" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="166" stroke-dashoffset="166" style="animation: strokeCircle 0.6s cubic-bezier(0.65, 0, 0.45, 1) forwards;"></circle>
                         <path d="M30 50 L45 65 L70 35" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="48" stroke-dashoffset="48" style="animation: strokeCheck 0.3s cubic-bezier(0.65, 0, 0.45, 1) 0.8s forwards;"></path>
                     </svg>
