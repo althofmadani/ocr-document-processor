@@ -147,39 +147,49 @@ def _check_task_status(task_id: Optional[str], get_status_callback: Optional[Cal
     return 'running'
 
 
-def _write_error_outputs(out_dir: Path, total_pages: int, error_message: str, logger) -> None:
+def _write_error_outputs(out_dir: Path, total_pages: int, error_message: str, logger, original_filename: Optional[str] = None) -> None:
     """
     Write error output files when OCR processing fails.
-    
+
     Args:
         out_dir: Output directory
         total_pages: Total number of pages
         error_message: Error message to include
         logger: Logger instance
+        original_filename: Original filename to use for naming convention
     """
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
     except Exception:
         pass
-        
+
     logger.warning(f"Writing error outputs: {error_message}")
-    
+
     # Write individual page files with error messages
     for page_idx in range(total_pages):
-        page_file = out_dir / f"page_{page_idx + 1}.md"
+        if original_filename:
+            original_stem = Path(original_filename).stem
+            page_file = out_dir / f"{original_stem}_page_{page_idx + 1}.md"
+        else:
+            page_file = out_dir / f"page_{page_idx + 1}.md"
         try:
             error_text = f"[OCR Processing Error - Page {page_idx + 1}]\n\n{error_message}"
             page_file.write_text(error_text, encoding="utf-8")
         except Exception as e:
             logger.error(f"Failed to write error file {page_file}: {e}")
-    
+
     # Write combined output
     try:
         combined_errors = "\n\n".join(
             f"[Page {page_idx + 1} Error]\n{error_message}"
             for page_idx in range(total_pages)
         )
-        (out_dir / "combined.md").write_text(combined_errors, encoding="utf-8")
+        if original_filename:
+            original_stem = Path(original_filename).stem
+            combined_file = out_dir / f"{original_stem}_combined.md"
+        else:
+            combined_file = out_dir / "combined.md"
+        combined_file.write_text(combined_errors, encoding="utf-8")
     except Exception as e:
         logger.error(f"Failed to write combined error file: {e}")
 
@@ -303,7 +313,8 @@ def run_ocr(
     base_url: Optional[str] = None,
     api_key: Optional[str] = None,
     timeout: Optional[int] = None,
-    use_parallel: Optional[bool] = None
+    use_parallel: Optional[bool] = None,
+    original_filename: Optional[str] = None
 ) -> None:
     """
     Run OCR processing on a PDF file with parallel processing for speed.
@@ -331,6 +342,14 @@ def run_ocr(
     
     # Create output directory EARLY
     out_dir = Path(ocr_config.output_directory)
+
+    # If original filename is provided, create a subdirectory with a unique name
+    if original_filename:
+        # Remove file extension and create a unique identifier
+        original_name = Path(original_filename).stem
+        unique_suffix = f"_{task_id}" if task_id else f"_{int(time.time())}"
+        out_dir = out_dir / f"{original_name}{unique_suffix}"
+
     out_dir.mkdir(parents=True, exist_ok=True)
     
     # Validate PDF
@@ -477,7 +496,7 @@ def run_ocr(
                             "Processing stopped by user.",
                             status='stopped'
                         )
-                    _write_error_outputs(out_dir, total_pages, "Processing stopped by user", logger)
+                    _write_error_outputs(out_dir, total_pages, "Processing stopped by user", logger, original_filename)
                     return
                 
                 # Determine if parallel processing should be used
@@ -537,7 +556,11 @@ def run_ocr(
                             completed_count += 1
 
                             # WRITE PAGE RESULT IMMEDIATELY
-                            page_file = out_dir / f"page_{page_idx + 1}.md"
+                            if original_filename:
+                                original_stem = Path(original_filename).stem
+                                page_file = out_dir / f"{original_stem}_page_{page_idx + 1}.md"
+                            else:
+                                page_file = out_dir / f"page_{page_idx + 1}.md"
                             try:
                                 page_file.write_text(text, encoding="utf-8")
                             except Exception as e:
@@ -583,7 +606,7 @@ def run_ocr(
                                     "Processing stopped by user.",
                                     status='stopped'
                                 )
-                            _write_error_outputs(out_dir, total_pages, "Processing stopped by user", logger)
+                            _write_error_outputs(out_dir, total_pages, "Processing stopped by user", logger, original_filename)
                             return
                         
                         if status == 'paused':
@@ -625,14 +648,22 @@ def run_ocr(
                         success = True
                         try:
                             text = provider.process_page(page_images[page_idx], f"Page {page_idx + 1}:")
-                            page_file = out_dir / f"page_{page_idx + 1}.md"
+                            if original_filename:
+                                original_stem = Path(original_filename).stem
+                                page_file = out_dir / f"{original_stem}_page_{page_idx + 1}.md"
+                            else:
+                                page_file = out_dir / f"page_{page_idx + 1}.md"
                             page_file.write_text(text, encoding="utf-8")
                         except Exception as e:
                             success = False
                             error_msg = f"Error processing page {page_idx + 1}: {e}"
                             logger.error(error_msg, exc_info=True)
                             text = f"[Error processing page {page_idx + 1}: {str(e)}]"
-                            page_file = out_dir / f"page_{page_idx + 1}.md"
+                            if original_filename:
+                                original_stem = Path(original_filename).stem
+                                page_file = out_dir / f"{original_stem}_page_{page_idx + 1}.md"
+                            else:
+                                page_file = out_dir / f"page_{page_idx + 1}.md"
                             page_file.write_text(text, encoding="utf-8")
                         
                         combined.append(text)
@@ -654,7 +685,12 @@ def run_ocr(
                 
                 # Write combined output
                 try:
-                    (out_dir / "combined.md").write_text("\n\n".join(combined), encoding="utf-8")
+                    if original_filename:
+                        original_stem = Path(original_filename).stem
+                        combined_file = out_dir / f"{original_stem}_combined.md"
+                    else:
+                        combined_file = out_dir / "combined.md"
+                    combined_file.write_text("\n\n".join(combined), encoding="utf-8")
                 except Exception as e:
                     logger.error(f"Error writing combined output: {e}")
                 
@@ -685,8 +721,8 @@ def run_ocr(
                 pass
             
             logger.error(f"OCR processing failed: {e}", exc_info=True)
-            _write_error_outputs(out_dir, total_pages, str(e), logger)
-            
+            _write_error_outputs(out_dir, total_pages, str(e), logger, original_filename)
+
             # Re-raise the original exception
             if isinstance(e, (OCRException, ProviderInitializationError, ModelNotFoundError)):
                 raise
@@ -702,6 +738,8 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         print("Usage: python ocr_pdf.py <PDF_PATH>")
         sys.exit(1)
-    
-    run_ocr(sys.argv[1])
+
+    pdf_path = sys.argv[1]
+    original_filename = os.path.basename(pdf_path)  # Extract original filename
+    run_ocr(pdf_path, original_filename=original_filename)
 

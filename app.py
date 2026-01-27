@@ -387,7 +387,8 @@ def _register_routes(app: Flask) -> None:
                 base_url=provider_config.base_url,
                 api_key=provider_config.api_key,
                 timeout=timeout_int,
-                use_parallel=use_parallel
+                use_parallel=use_parallel,
+                original_filename=task.get('original_filename', None)
             )
         except Exception as e:
             print(f"Background thread error: {e}")
@@ -483,6 +484,7 @@ def _register_routes(app: Flask) -> None:
                 'end_time': None,
                 'file_name': filename,
                 'file_path': filepath,
+                'original_filename': filename,  # Store original filename for output naming
                 'session_id': session_id  # Link task to session
             }
 
@@ -871,28 +873,33 @@ def _register_routes(app: Flask) -> None:
     def get_results():
         """Get OCR results."""
         results_dir = 'ocr_output'
-        
+
         if not os.path.exists(results_dir):
             return jsonify({'files': [], 'total_files': 0})
-        
+
         files = []
-        for filename in os.listdir(results_dir):
-            if filename.endswith('.md'):
-                filepath = os.path.join(results_dir, filename)
-                try:
-                    with open(filepath, 'r', encoding='utf-8') as f:
-                        content = f.read()
-                    files.append({
-                        'name': filename,
-                        'content': content,
-                        'size': os.path.getsize(filepath)
-                    })
-                except Exception as e:
-                    print(f"Error reading file {filename}: {e}")
-        
+
+        # Walk through all subdirectories to find result files
+        for root, dirs, filenames in os.walk(results_dir):
+            for filename in filenames:
+                if filename.endswith('.md'):
+                    filepath = os.path.join(root, filename)
+                    try:
+                        with open(filepath, 'r', encoding='utf-8') as f:
+                            content = f.read()
+                        # Include relative path to distinguish files from different documents
+                        rel_path = os.path.relpath(filepath, results_dir)
+                        files.append({
+                            'name': rel_path,
+                            'content': content,
+                            'size': os.path.getsize(filepath)
+                        })
+                    except Exception as e:
+                        print(f"Error reading file {filepath}: {e}")
+
         # Sort files by name
         files.sort(key=lambda x: x['name'])
-        
+
         return jsonify({
             'files': files,
             'total_files': len(files)
@@ -902,9 +909,10 @@ def _register_routes(app: Flask) -> None:
     def clear_results():
         """Clear OCR results."""
         results_dir = 'ocr_output'
-        
+
         try:
             if os.path.exists(results_dir):
+                # Remove the entire directory and recreate it
                 shutil.rmtree(results_dir)
                 os.makedirs(results_dir)
             return jsonify({'message': 'Results cleared successfully'})
@@ -915,19 +923,20 @@ def _register_routes(app: Flask) -> None:
     def download_all():
         """Download all results as ZIP."""
         results_dir = 'ocr_output'
-        
+
         if not os.path.exists(results_dir) or not os.listdir(results_dir):
             return jsonify({'error': 'No results to download'}), 404
-        
+
         try:
             # Create a zip file
-            zip_path = 'ocr_results'
+            timestamp = int(datetime.now().timestamp())
+            zip_path = f'ocr_results_{timestamp}'
             shutil.make_archive(zip_path, 'zip', results_dir)
             zip_file = zip_path + '.zip'
-            
+
             # Send the file
             response = send_file(zip_file, as_attachment=True)
-            
+
             # Cleanup after send
             def cleanup_after_send():
                 try:
@@ -936,23 +945,27 @@ def _register_routes(app: Flask) -> None:
                         print(f"Cleaned up zip file: {zip_file}")
                 except Exception as e:
                     print(f"Error cleaning up zip file: {e}")
-            
+
             response.call_on_close(cleanup_after_send)
-            
+
             return response
         except Exception as e:
             return jsonify({'error': str(e)}), 500
     
-    @app.route('/download/<filename>')
-    def download_file(filename: str):
+    @app.route('/download/<path:filepath>')
+    def download_file(filepath: str):
         """Download a single result file."""
         results_dir = 'ocr_output'
-        filepath = os.path.join(results_dir, filename)
-        
-        if not os.path.exists(filepath):
+        full_path = os.path.join(results_dir, filepath)
+
+        if not os.path.exists(full_path):
             return jsonify({'error': 'File not found'}), 404
-        
-        return send_from_directory(results_dir, filename, as_attachment=True)
+
+        # Extract directory and filename
+        directory = os.path.dirname(full_path)
+        filename = os.path.basename(full_path)
+
+        return send_from_directory(directory, filename, as_attachment=True)
     
     @app.route('/config', methods=['GET', 'POST'])
     def config_route():
