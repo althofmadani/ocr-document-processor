@@ -18,7 +18,7 @@ from functools import wraps
 from typing import Any, Dict, Optional, Callable
 
 from flask import (
-    Flask, render_template, request, jsonify, 
+    Flask, render_template, request, jsonify,
     send_from_directory, send_file, g
 )
 
@@ -34,6 +34,7 @@ from exceptions import (
     ErrorCode, get_error_response
 )
 from logging_config import setup_app_logging, get_logger
+from session_manager import create_session, get_session, delete_session, cancel_session, get_session_file_path
 
 
 # Thread-safe tasks storage
@@ -367,48 +368,61 @@ def _register_routes(app: Flask) -> None:
     def upload_file():
         """Upload a PDF file for OCR processing."""
         logger = get_logger(__name__)
-        
+
         # Check for file part
         if 'file' not in request.files:
             raise FileUploadError("No file part in request")
-        
+
         file = request.files['file']
-        
+
         # Get allowed extensions from config
         config = get_app_config()
         allowed_extensions = config.flask.allowed_extensions
-        
+
         if file.filename == '' or file.filename is None:
             raise FileUploadError("No file selected")
-        
+
         if not allowed_file(file.filename, allowed_extensions):
             raise InvalidFileError(
-                file.filename, 
+                file.filename,
                 allowed_extensions=allowed_extensions
             )
-        
-        # Generate secure filename and save
+
+        # Create a new session for this upload
+        session = create_session()
+        session_id = session.id
+        logger.info(f"Created session {session_id} for file upload")
+
+        # Generate secure filename and save to session directory
         task_id = str(uuid.uuid4())
         filename = _secure_filename(file.filename)
-        upload_folder = config.flask.upload_folder
-        
-        filepath = os.path.join(upload_folder, filename)
+
+        # Use session-specific file path
+        filepath = get_session_file_path(session_id, filename)
         file.save(filepath)
-        
+
         # Validate file
         file_size = os.path.getsize(filepath)
         if file_size == 0:
             os.remove(filepath)
+            delete_session(session_id)  # Clean up session if file is invalid
             raise EmptyFileError(filename)
-        
+
         if file_size > config.flask.max_content_length:
             os.remove(filepath)
+            delete_session(session_id)  # Clean up session if file is too large
             raise FileTooLargeError(
-                filename, 
-                file_size, 
+                filename,
+                file_size,
                 config.flask.max_content_length
             )
-        
+
+        # Associate the document with the session
+        session.add_document(filepath)
+        session.update_metadata('task_id', task_id)
+        session.update_metadata('original_filename', filename)
+        session.set_status('uploaded')
+
         # Create task record
         with _tasks_lock:
             _tasks[task_id] = {
@@ -422,19 +436,22 @@ def _register_routes(app: Flask) -> None:
                 'start_time': datetime.now().isoformat(),
                 'end_time': None,
                 'file_name': filename,
-                'file_path': filepath
+                'file_path': filepath,
+                'session_id': session_id  # Link task to session
             }
-        
+
         logger.info(f"File uploaded: {filename}", extra={
             'task_id': task_id,
             'file_name': filename,
-            'file_size': file_size
+            'file_size': file_size,
+            'session_id': session_id
         })
-        
+
         return jsonify({
             'message': 'File uploaded successfully',
             'file_name': filename,
             'task_id': task_id,
+            'session_id': session_id,  # Return session ID to client
             'status': 'uploaded'
         })
     
@@ -493,7 +510,8 @@ def _register_routes(app: Flask) -> None:
             if not provider.initialize():
                 raise ProviderInitializationError(selected_provider, base_url)
             
-            available_models = provider.get_available_models()
+            model_infos = provider.get_available_models()
+            available_models = [mi.id for mi in model_infos]
             if model_id and model_id not in available_models:
                 # Try to find best vision model
                 best_model = provider.get_best_vision_model(fallback=model_id)
@@ -512,24 +530,33 @@ def _register_routes(app: Flask) -> None:
             task['status'] = 'running'
             task['message'] = 'Starting OCR process...'
             task['file_path'] = task['file_path']
-        
+
+            # Get session ID from task
+            session_id = task.get('session_id')
+            if session_id:
+                session = get_session(session_id)
+                if session:
+                    session.set_status('processing')
+
         logger.info(f"Starting OCR processing", extra={
             'task_id': task_id,
             'provider': selected_provider,
             'model': model_id,
-            'use_parallel': config_update.get('use_parallel', config.ocr.parallel_processing)
+            'use_parallel': config_update.get('use_parallel', config.ocr.parallel_processing),
+            'session_id': session_id
         })
-        
+
         # Start background processing
         thread = threading.Thread(
             target=run_ocr_background_wrapper,
             args=(task['file_path'], task_id, model_id, selected_provider, config_update.get('use_parallel'))
         )
         thread.start()
-        
+
         return jsonify({
             'message': 'OCR processing started',
             'task_id': task_id,
+            'session_id': session_id,
             'status': 'running'
         })
     
@@ -541,7 +568,89 @@ def _register_routes(app: Flask) -> None:
             if not task:
                 raise TaskNotFoundError(task_id)
             
-            return jsonify(task)
+            # Return task data with additional metadata
+            response = dict(task)
+            
+            # Add error details if task is in error state
+            if task.get('status') == 'error':
+                response['error_details'] = {
+                    'message': task.get('message', 'Unknown error'),
+                    'failed_pages': [k for k, v in task.get('page_states', {}).items() if v == 'error']
+                }
+            
+            return jsonify(response)
+    
+    @app.route('/task/<task_id>', methods=['GET'])
+    def get_task(task_id: str):
+        """Get task status and details - allows reconnection to running tasks."""
+        with _tasks_lock:
+            task = _tasks.get(task_id)
+            if not task:
+                return jsonify({
+                    'exists': False,
+                    'message': f'Task {task_id} not found or has expired'
+                }), 404
+            
+            # Return simplified task info
+            return jsonify({
+                'exists': True,
+                'task_id': task_id,
+                'status': task.get('status'),
+                'progress': task.get('progress', 0),
+                'message': task.get('message', ''),
+                'file_name': task.get('file_name'),
+                'current_page': task.get('current_page', 0),
+                'total_pages': task.get('total_pages', 0),
+                'page_states': task.get('page_states', {}),
+                'start_time': task.get('start_time'),
+                'end_time': task.get('end_time')
+            })
+    
+    @app.route('/task/<task_id>/restart', methods=['POST'])
+    def restart_task(task_id: str):
+        """Restart a stopped or errored task with the same configuration."""
+        with _tasks_lock:
+            task = _tasks.get(task_id)
+            if not task:
+                raise TaskNotFoundError(task_id)
+            
+            current_status = task.get('status')
+            
+            # Only allow restart from stopped or error states
+            if current_status not in ['stopped', 'error']:
+                return jsonify({
+                    'error': f'Cannot restart task in status: {current_status}',
+                    'allowed_statuses': ['stopped', 'error']
+                }), 400
+            
+            # Check if file still exists
+            file_path = task.get('file_path')
+            if not file_path or not os.path.exists(file_path):
+                return jsonify({
+                    'error': 'Original file no longer available. Please upload again.',
+                    'file_path': file_path
+                }), 410  # Gone
+            
+            # Reset task status
+            task['status'] = 'uploaded'
+            task['progress'] = 0
+            task['message'] = 'Ready to process again.'
+            task['current_page'] = 0
+            task['page_states'] = {}
+            task['end_time'] = None
+
+            # Update session status if it exists
+            session_id = task.get('session_id')
+            if session_id:
+                session = get_session(session_id)
+                if session:
+                    session.set_status('uploaded')
+
+            return jsonify({
+                'message': 'Task ready to restart',
+                'task_id': task_id,
+                'status': 'uploaded'
+            })
     
     @app.route('/pause/<task_id>', methods=['POST'])
     def pause_task(task_id: str):
@@ -550,12 +659,20 @@ def _register_routes(app: Flask) -> None:
             task = _tasks.get(task_id)
             if not task:
                 raise TaskNotFoundError(task_id)
-            
+
             current_status = task['status']
-            
+
             if current_status == 'running':
                 task['status'] = 'paused'
                 task['message'] = 'Processing paused by user.'
+
+                # Update session status if it exists
+                session_id = task.get('session_id')
+                if session_id:
+                    session = get_session(session_id)
+                    if session:
+                        session.set_status('paused')
+
                 return jsonify({'message': 'Task paused'})
             elif current_status == 'paused':
                 return jsonify({'message': 'Task already paused'})
@@ -565,7 +682,7 @@ def _register_routes(app: Flask) -> None:
                 return jsonify({'error': 'Cannot pause stopped task'}), 400
             else:
                 return jsonify({'error': f'Cannot pause task in status: {current_status}'}), 400
-    
+
     @app.route('/resume/<task_id>', methods=['POST'])
     def resume_task(task_id: str):
         """Resume a paused task."""
@@ -573,12 +690,20 @@ def _register_routes(app: Flask) -> None:
             task = _tasks.get(task_id)
             if not task:
                 raise TaskNotFoundError(task_id)
-            
+
             current_status = task['status']
-            
+
             if current_status == 'paused':
                 task['status'] = 'running'
                 task['message'] = 'Processing resumed.'
+
+                # Update session status if it exists
+                session_id = task.get('session_id')
+                if session_id:
+                    session = get_session(session_id)
+                    if session:
+                        session.set_status('processing')
+
                 return jsonify({'message': 'Task resumed'})
             elif current_status == 'running':
                 return jsonify({'message': 'Task already running'})
@@ -596,12 +721,18 @@ def _register_routes(app: Flask) -> None:
             task = _tasks.get(task_id)
             if not task:
                 raise TaskNotFoundError(task_id)
-            
+
             current_status = task['status']
-            
+
             if current_status in ['running', 'paused']:
                 task['status'] = 'stopped'
                 task['message'] = 'Processing stopped by user.'
+
+                # Cancel the associated session if it exists
+                session_id = task.get('session_id')
+                if session_id:
+                    cancel_session(session_id)
+
                 return jsonify({'message': 'Task stop request sent'})
             elif current_status == 'stopped':
                 return jsonify({'message': 'Task already stopped'})
@@ -609,6 +740,45 @@ def _register_routes(app: Flask) -> None:
                 return jsonify({'error': 'Cannot stop completed task'}), 400
             else:
                 return jsonify({'error': f'Cannot stop task in status: {current_status}'}), 400
+
+    @app.route('/session/<session_id>/cancel', methods=['POST'])
+    def cancel_session_endpoint(session_id: str):
+        """Cancel a session and clean up all associated resources."""
+        logger = get_logger(__name__)
+
+        # Find the task associated with this session
+        task_id_for_session = None
+        with _tasks_lock:
+            for task_id, task in _tasks.items():
+                if task.get('session_id') == session_id:
+                    task_id_for_session = task_id
+                    break
+
+        # Cancel the session
+        cancelled = cancel_session(session_id)
+
+        if cancelled:
+            # Update the associated task status if found
+            if task_id_for_session:
+                with _tasks_lock:
+                    task = _tasks.get(task_id_for_session)
+                    if task:
+                        task['status'] = 'cancelled'
+                        task['message'] = 'Session cancelled by user.'
+
+            logger.info(f"Session cancelled: {session_id}", extra={
+                'session_id': session_id,
+                'task_id': task_id_for_session
+            })
+
+            return jsonify({
+                'message': 'Session cancelled successfully',
+                'session_id': session_id
+            })
+        else:
+            return jsonify({
+                'error': 'Session not found or already cancelled'
+            }), 404
     
     @app.route('/results')
     def get_results():
@@ -719,7 +889,8 @@ def _register_routes(app: Flask) -> None:
             for provider in provider_keys:
                 provider_config = config.get_provider_config(provider)
                 if not provider_config:
-                    continue
+                    provider_config = ProviderConfig()
+                    config.set_provider_config(provider, provider_config)
                 
                 base_url_key = f'{provider}_base_url'
                 api_key_key = f'{provider}_api_key'
@@ -757,55 +928,95 @@ def _register_routes(app: Flask) -> None:
         provider_name = request.args.get('provider', config.selected_provider)
         base_url = request.args.get('base_url')
         api_key = request.args.get('api_key')
-        
-        print(f"[DEBUG] list_models called - provider: {provider_name}, has_api_key: {bool(api_key)}")
-        
-        # Use config values if not provided
+        request_timeout = request.args.get('timeout')
+
+        print(f"[DEBUG] list_models called - provider: {provider_name}")
+        print(f"[DEBUG] Request params - base_url: {repr(base_url)}, api_key: {repr(api_key)}, timeout: {repr(request_timeout)}")
+
+        # Get the provider's config from our configuration
         provider_config = config.get_provider_config(provider_name)
         if provider_config:
-            if not base_url:
-                base_url = provider_config.base_url
-            if not api_key:
-                api_key = provider_config.api_key
+            # Use provider-specific config values as defaults
+            config_base_url = provider_config.base_url
+            config_api_key = provider_config.api_key
+            config_timeout = provider_config.timeout
+            config_model = provider_config.model
+        else:
+            config_base_url = ''
+            config_api_key = ''
+            config_timeout = 300
+            config_model = ''
+
+        # Only use request values if they are non-empty strings
+        # Otherwise fall back to the provider's configured values
+        effective_base_url = base_url if base_url and base_url.strip() else config_base_url
+        effective_api_key = api_key if api_key and api_key.strip() else config_api_key
+        effective_timeout = request_timeout if request_timeout else config_timeout
         
-        print(f"[DEBUG] Using api_key: {repr(api_key)}")
-        
+        # Ensure timeout is an integer
+        try:
+            effective_timeout = int(effective_timeout)
+        except (ValueError, TypeError):
+            effective_timeout = 300
+
+        print(f"[DEBUG] Effective values - base_url: {repr(effective_base_url)}, timeout: {effective_timeout}")
+        print(f"[DEBUG] Has api_key: {bool(effective_api_key)}")
+
         # Get provider and models
         try:
             pc = ProviderConfig(
-                base_url=base_url or '',
-                api_key=api_key or '',
-                model='',
-                timeout=300
+                base_url=effective_base_url or '',
+                api_key=effective_api_key or '',
+                model=config_model,
+                timeout=effective_timeout
             )
             provider = get_provider(provider_name, config=pc)
-            
+
             if not provider.initialize():
-                print(f"[DEBUG] Provider initialization failed")
-                return jsonify([])
-            
-            model_ids = provider.get_available_models()
-            print(f"[DEBUG] Got {len(model_ids)} models: {model_ids}")
-            
-            # Filter to vision models
-            vision_models = []
-            for model_id in model_ids:
-                if provider.is_vision_model(model_id):
-                    vision_models.append({
-                        'id': model_id,
-                        'is_vision': True
-                    })
-            
+                print(f"[DEBUG] Provider initialization failed for {provider_name}")
+                return jsonify({
+                    'success': False,
+                    'error': f'Provider {provider_name} initialization failed. Check your API endpoint and credentials.',
+                    'models': []
+                })
+
+            # Get models with vision capability detection (keyword matching by default for performance)
+            # Set test_vision_capabilities=True to enable actual API testing (slower but more accurate)
+            model_infos = provider.get_available_models(test_vision_capabilities=False)
+            print(f"[DEBUG] Got {len(model_infos)} models from {provider_name}")
+
+            # Convert to the expected format
+            models_with_flags = []
+            for model_info in model_infos:
+                models_with_flags.append({
+                    'id': model_info.id,
+                    'is_vision': model_info.is_vision
+                })
+
             provider.cleanup()
-            
-            return jsonify(vision_models)
-            
+
+            return jsonify({
+                'success': True,
+                'models': models_with_flags,
+                'provider': provider_name
+            })
+
         except ValueError as e:
             print(f"[DEBUG] Error getting models for provider '{provider_name}': {e}")
-            return jsonify([])
+            return jsonify({
+                'success': False,
+                'error': str(e),
+                'models': []
+            })
         except Exception as e:
             print(f"[DEBUG] Exception getting models: {e}")
-            return jsonify([])
+            import traceback
+            traceback.print_exc()
+            return jsonify({
+                'success': False,
+                'error': str(e),
+                'models': []
+            })
 
 
 def _secure_filename(filename: str) -> str:
@@ -822,9 +1033,17 @@ def _config_to_dict(config: AppConfig) -> Dict[str, Any]:
         'env': config.env,
         'selected_provider': config.selected_provider,
         'parallel_processing': config.ocr.parallel_processing,
-        'timeout': str(config.providers[config.selected_provider].timeout),
-        'qwen_vl_model': config.providers.get('lmstudio', ProviderConfig()).model
     }
+
+    # Get the timeout and model for the currently selected provider
+    selected_provider_config = config.get_provider_config(config.selected_provider)
+    if selected_provider_config:
+        result['timeout'] = str(selected_provider_config.timeout)
+        # Include qwen_vl_model for backward compatibility with frontend
+        result['qwen_vl_model'] = selected_provider_config.model
+    else:
+        result['timeout'] = '300'
+        result['qwen_vl_model'] = ''
 
     for provider_name, provider_config in config.providers.items():
         result[f'{provider_name}_base_url'] = provider_config.base_url
@@ -850,10 +1069,18 @@ app = create_app()
 
 
 if __name__ == '__main__':
+    import argparse
+    
+    # Parse command line arguments
+    parser = argparse.ArgumentParser(description='OCR Flask Application')
+    parser.add_argument('--port', type=int, default=8080, help='Port to run the server on')
+    parser.add_argument('--debug', action='store_true', help='Enable debug mode')
+    args = parser.parse_args()
+    
     config = get_config()
     app.run(
-        debug=config.debug_mode,
-        port=5000,
+        debug=args.debug or config.debug_mode,
+        port=args.port,
         threaded=config.flask.threaded
     )
 

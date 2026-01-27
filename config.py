@@ -107,7 +107,7 @@ class OCRConfig:
     
     # Parallel processing settings
     max_workers: int = 4  # Number of parallel workers for page processing
-    parallel_processing: bool = True  # Enable/disable parallel processing
+    parallel_processing: bool = False  # Enable/disable parallel processing (sequential is default)
     
     # Retry settings
     max_retries: int = 3

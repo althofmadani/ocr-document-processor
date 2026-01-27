@@ -5,12 +5,19 @@ This provider implements the OCRProvider interface for Cerebras's API,
 supporting fast inference with vision-capable models.
 """
 
-import base64
 from typing import List, Optional
 
 from openai import OpenAI as CerebrasClient
 
 from .base import OCRProvider, ProviderConfig
+from .constants import (
+    VISION_KEYWORDS,
+    DEFAULT_BASE_URLS,
+    FALLBACK_MODELS,
+    normalize_timeout,
+    is_vision_model as check_vision_model,
+)
+from model_utils import ModelInfo, encode_image
 
 
 # Default vision model for Cerebras
@@ -23,11 +30,6 @@ class CerebrasProvider(OCRProvider):
     
     Cerebras provides cloud-based fast LLM inference.
     """
-    
-    # Vision model keywords for detection
-    VISION_KEYWORDS = [
-        'vision', 'vl', 'llama-4', 'multimodal', 'llama3.2'
-    ]
     
     def __init__(
         self,
@@ -50,20 +52,21 @@ class CerebrasProvider(OCRProvider):
         if config:
             super().__init__(config)
         else:
-            # Use the base class automatic base URL assignment if base_url is not provided
+            final_timeout = normalize_timeout(timeout)
+            
             if base_url:
                 config_obj = ProviderConfig(
                     base_url=base_url,
                     api_key=api_key or "",
                     model=model or DEFAULT_CEREBRAS_MODEL,
-                    timeout=timeout or 300
+                    timeout=final_timeout
                 )
             else:
                 # Let the base class assign the default base URL
                 config_obj = ProviderConfig(
                     api_key=api_key or "",
                     model=model or DEFAULT_CEREBRAS_MODEL,
-                    timeout=timeout or 300
+                    timeout=final_timeout
                 )
             
             super().__init__(config_obj)
@@ -91,10 +94,6 @@ class CerebrasProvider(OCRProvider):
             print(f"Failed to initialize Cerebras client: {e}")
             return False
     
-    def _encode_image(self, image_data: bytes) -> str:
-        """Encode image bytes to base64 data URL."""
-        return "data:image/png;base64," + base64.b64encode(image_data).decode()
-    
     def _get_ocr_prompt(self, page_number: int) -> str:
         """
         Get the OCR prompt for a specific page.
@@ -111,7 +110,7 @@ class CerebrasProvider(OCRProvider):
             f"Page {page_number}:"
         )
 
-    def process_page(self, image_data: bytes, prompt: str | None = None, system_prompt: str | None = None) -> str:
+    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None) -> str:
         """
         Process a single page image and extract text with retry logic.
         """
@@ -129,7 +128,7 @@ class CerebrasProvider(OCRProvider):
 
         ocr_prompt = prompt or self._get_ocr_prompt(page_number)
         effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
-        img64 = self._encode_image(image_data)
+        img64 = encode_image(image_data)
 
         messages = []
         if effective_system_prompt:
@@ -157,38 +156,43 @@ class CerebrasProvider(OCRProvider):
         except Exception as e:
             raise RuntimeError(f"Cerebras OCR processing failed after retries: {e}")
 
-
-    def _get_fallback_models(self) -> List[str]:
-        """Get a list of known Cerebras models as fallback."""
-        return [
-            "llama3.2-11b-vision-preview",
-            "llama3.2-90b-vision-preview",
-            "llama3.3-70b",
-            "llama3.1-8b",
-            "llama3.1-70b",
-            "llama3.1-405b",
-        ]
-
-    def get_available_models(self) -> List[str]:
+    def get_available_models(self, test_vision_capabilities: bool = True) -> List[ModelInfo]:
         """
-        Get list of available models from Cerebras.
+        Get list of available models from Cerebras with vision capability detection.
+
+        Args:
+            test_vision_capabilities: If True, test actual vision capabilities
 
         Returns:
-            List of model identifiers
+            List of ModelInfo objects
         """
         if not self.config.api_key:
-            return self._get_fallback_models()
+            model_names = FALLBACK_MODELS.get('cerebras', [])
+        else:
+            if not self._client:
+                if not self.initialize():
+                    model_names = FALLBACK_MODELS.get('cerebras', [])
+                else:
+                    try:
+                        response = self._client.models.list()
+                        model_names = [model.id for model in response.data]
+                    except Exception as e:
+                        print(f"Error fetching models from Cerebras: {e}")
+                        model_names = FALLBACK_MODELS.get('cerebras', [])
 
-        if not self._client:
-            if not self.initialize():
-                return self._get_fallback_models()
+        # Convert to ModelInfo objects with vision detection
+        model_infos = []
+        for model_name in model_names:
+            # Use shared vision detection from constants
+            is_vision = check_vision_model(model_name)
 
-        try:
-            response = self._client.models.list()
-            return [model.id for model in response.data]
-        except Exception as e:
-            print(f"Error fetching models from Cerebras: {e}")
-            return self._get_fallback_models()
+            model_info = ModelInfo(
+                id=model_name,
+                is_vision=is_vision
+            )
+            model_infos.append(model_info)
+
+        return model_infos
 
     def is_vision_model(self, model_id: str) -> bool:
         """
@@ -200,13 +204,8 @@ class CerebrasProvider(OCRProvider):
         Returns:
             True if model supports vision, False otherwise
         """
-        model_id_lower = model_id.lower()
-
-        # Check for vision keywords in model ID
-        if any(keyword in model_id_lower for keyword in self.VISION_KEYWORDS):
-            return True
-
-        return False
+        # Use shared vision detection from constants
+        return check_vision_model(model_id)
 
     def health_check(self) -> bool:
         """
@@ -225,3 +224,4 @@ class CerebrasProvider(OCRProvider):
         except Exception as e:
             print(f"Cerebras health check failed: {e}")
             return False
+
