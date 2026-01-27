@@ -265,38 +265,32 @@
             stroke: #10b981;
             stroke-width: 2;
             fill: none;
-            stroke-dasharray: 166;
-            stroke-dashoffset: 166;
-            animation: strokeCircle 0.6s cubic-bezier(0.65, 0, 0.45, 1) forwards;
+            stroke-dasharray: 283; /* Circumference of circle with r=45: 2*π*45 ≈ 283 */
+            stroke-dashoffset: 283;
+            animation: strokeCircle 1.2s ease-in-out forwards;
         }
-        
+
         .success-checkmark path {
             stroke: #10b981;
             stroke-width: 3;
             fill: none;
             stroke-linecap: round;
             stroke-linejoin: round;
-            stroke-dasharray: 48;
-            stroke-dashoffset: 48;
-            animation: strokeCheck 0.3s cubic-bezier(0.65, 0, 0.45, 1) 0.8s forwards;
+            stroke-dasharray: 60; /* Calculated length for the checkmark path */
+            stroke-dashoffset: 60;
+            animation: strokeCheck 0.6s ease-in-out 0.8s forwards;
         }
-        
+
         @keyframes strokeCircle {
+            0% { stroke-dashoffset: 283; }
             100% { stroke-dashoffset: 0; }
         }
-        
+
         @keyframes strokeCheck {
+            0% { stroke-dashoffset: 60; }
             100% { stroke-dashoffset: 0; }
         }
         
-        .success-glow {
-            animation: successGlow 2s ease-in-out infinite;
-        }
-        
-        @keyframes successGlow {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
-            50% { box-shadow: 0 0 20px 10px rgba(16, 185, 129, 0.2); }
-        }
         
         .success-pulse {
             animation: successPulse 1s ease-in-out;
@@ -314,6 +308,25 @@
             border-radius: 0.75rem;
             padding: 1rem;
             text-align: left;
+        }
+
+        /* Custom scrollbar styling */
+        #resultsPreviewContent::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        #resultsPreviewContent::-webkit-scrollbar-track {
+            background: #e2e8f0;
+            border-radius: 3px;
+        }
+
+        #resultsPreviewContent::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+
+        #resultsPreviewContent::-webkit-scrollbar-thumb:hover {
+            background: #a0aec0;
         }
         
         .stat-value {
@@ -891,6 +904,54 @@
             let pollingRetries = 0;
             const maxPollingRetries = 5;
 
+            // =====================
+            // Centralized State Management
+            // =====================
+            
+            // State tracking object to prevent UI conflicts
+            const AppState = {
+                // Current active task/session
+                currentTaskId: null,
+                currentSessionId: null,
+                
+                // UI state flags
+                isSuccessPageShown: false,
+                isProcessing: false,
+                isPaused: false,
+                
+                // Methods to safely update state
+                setTask: function(taskId, sessionId) {
+                    this.currentTaskId = taskId;
+                    this.currentSessionId = sessionId;
+                    this.isProcessing = true;
+                    this.isPaused = false;
+                },
+                
+                clearTask: function() {
+                    this.currentTaskId = null;
+                    this.currentSessionId = null;
+                    this.isProcessing = false;
+                    this.isPaused = false;
+                },
+                
+                showSuccessPage: function() {
+                    this.isSuccessPageShown = true;
+                },
+                
+                hideSuccessPage: function() {
+                    this.isSuccessPageShown = false;
+                },
+                
+                isActive: function() {
+                    return this.currentTaskId !== null && this.isProcessing;
+                },
+                
+                // Guard condition for UI operations
+                canStartNewTask: function() {
+                    return !this.isSuccessPageShown && !this.isProcessing;
+                }
+            };
+            
             // Session storage functions for task persistence
             function saveTaskId(taskId) {
                 try {
@@ -2092,22 +2153,60 @@
 
 
 
-            // API Key persistence functions
+            // =====================
+            // Secure API Key Storage (Session-Only)
+            // =====================
+            // API keys are now stored in sessionStorage only, which is cleared when
+            // the browser tab is closed. This is more secure than localStorage.
+            
             function saveApiKey(provider, apiKey) {
-                localStorage.setItem('ocr_apiKey_' + provider, apiKey);
+                try {
+                    sessionStorage.setItem('ocr_apiKey_' + provider, apiKey);
+                } catch (e) {
+                    console.warn('Session storage not available:', e);
+                }
             }
 
             function loadApiKey(provider) {
-                return localStorage.getItem('ocr_apiKey_' + provider);
+                try {
+                    return sessionStorage.getItem('ocr_apiKey_' + provider);
+                } catch (e) {
+                    return null;
+                }
             }
 
             function saveApiEndpoint(provider, endpoint) {
-                localStorage.setItem('ocr_apiEndpoint_' + provider, endpoint);
+                try {
+                    sessionStorage.setItem('ocr_apiEndpoint_' + provider, endpoint);
+                } catch (e) {
+                    console.warn('Session storage not available:', e);
+                }
             }
 
             function loadApiEndpoint(provider) {
-                return localStorage.getItem('ocr_apiEndpoint_' + provider);
+                try {
+                    return sessionStorage.getItem('ocr_apiEndpoint_' + provider);
+                } catch (e) {
+                    return null;
+                }
             }
+            
+            // Clear all sensitive data on page unload
+            function clearSensitiveData() {
+                try {
+                    // Clear all OCR-related session storage
+                    Object.keys(sessionStorage).forEach(key => {
+                        if (key.startsWith('ocr_')) {
+                            sessionStorage.removeItem(key);
+                        }
+                    });
+                } catch (e) {
+                    console.warn('Error clearing sensitive data:', e);
+                }
+            }
+            
+            // Register cleanup on page unload
+            $(window).on('beforeunload', clearSensitiveData);
 
             // Auto-save API key when user types
             $('#apiKey').on('input', function () {
@@ -2635,6 +2734,10 @@
                 // Load results and populate preview
                 loadResultsForPreview();
 
+                // Use centralized state management to update UI
+                AppState.showSuccessPage();
+                AppState.clearTask();
+
                 // Hide dashboard content and show success page
                 $('.dashboard-content').hide();
 
@@ -2707,6 +2810,9 @@
 
             function hideSuccessPage() {
                 $('#successPage').addClass('hidden');
+                
+                // Use centralized state management to update UI
+                AppState.hideSuccessPage();
 
                 // Show dashboard content
                 $('.dashboard-content').show();
@@ -2869,61 +2975,75 @@
     </script>
 
     <!-- Success Page View -->
-    <div id="successPage" class="hidden fixed inset-0 bg-gradient-to-br from-green-50 to-emerald-100 z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl relative overflow-y-auto" style="overflow: visible !important; max-height: 90vh;">
-            <!-- Close Button at Top Right -->
-            <button id="closeSuccessPageBtn" class="absolute top-4 right-4 text-gray-500 hover:text-gray-700 text-xl z-50">
-                <i class="fas fa-times"></i>
+    <div id="successPage" class="hidden fixed inset-0 bg-gradient-to-br from-green-50 to-emerald-100 z-50 flex items-center justify-center p-4 md:p-6">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl relative flex flex-col" style="max-height: 90vh; overflow: hidden;">
+            
+            <!-- Close Button (X) - Top Right Corner with high contrast background -->
+            <button id="closeSuccessPageBtn" class="absolute top-4 right-4 w-10 h-10 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center transition-colors duration-200 shadow-lg z-20" title="Close">
+                <i class="fas fa-times text-lg"></i>
             </button>
 
-            <div class="p-8 text-center relative" style="overflow: visible;">
-                <!-- Success Animation -->
-                <div class="relative mb-6" style="min-height: 200px; display: flex; justify-content: center; align-items: center; overflow: visible !important; z-index: 10;">
-                    <svg class="success-checkmark" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" style="width: 120px; height: 120px; overflow: visible; z-index: 20;">
-                        <circle cx="50" cy="50" r="45" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="166" stroke-dashoffset="166" style="animation: strokeCircle 0.6s cubic-bezier(0.65, 0, 0.45, 1) forwards;"></circle>
-                        <path d="M30 50 L45 65 L70 35" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="48" stroke-dashoffset="48" style="animation: strokeCheck 0.3s cubic-bezier(0.65, 0, 0.45, 1) 0.8s forwards;"></path>
-                    </svg>
-                </div>
-
-                <!-- Title -->
-                <h2 class="text-3xl font-bold text-gray-800 mb-4">🎉 Processing Complete!</h2>
-                <p id="successFileName" class="text-xl text-gray-600 mb-8 text-truncate px-4"></p>
-
-                <!-- Statistics -->
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                    <div class="stat-card">
-                        <div id="successPagesCount" class="stat-value">0</div>
-                        <div class="stat-label">Pages Processed</div>
+            <div class="p-6 md:p-8 flex-1 flex flex-col overflow-hidden">
+                <!-- Header Section with Success Animation -->
+                <div class="flex flex-col md:flex-row gap-6 flex-shrink-0">
+                    <!-- Success Animation -->
+                    <div class="flex justify-center md:justify-start md:w-auto">
+                        <svg class="success-checkmark w-24 h-24 md:w-28 md:h-28" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                            <circle cx="50" cy="50" r="45" fill="none" stroke="#10b981" stroke-width="2" stroke-dasharray="283" stroke-dashoffset="283"></circle>
+                            <path d="M30 50 L45 65 L70 35" fill="none" stroke="#10b981" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="60" stroke-dashoffset="60"></path>
+                        </svg>
                     </div>
-                    <div class="stat-card">
-                        <div id="successTimeTaken" class="stat-value">0s</div>
-                        <div class="stat-label">Processing Time</div>
+
+                    <!-- Title and Info -->
+                    <div class="flex-1 text-center md:text-left">
+                        <h2 class="text-2xl md:text-3xl font-bold text-gray-800 mb-1">🎉 Processing Complete!</h2>
+                        <p class="text-base md:text-lg text-gray-600 mb-2">Your document has been successfully processed</p>
+                        <p id="successFileName" class="text-lg md:text-xl font-semibold text-indigo-700 break-words"></p>
+
+                        <!-- Statistics -->
+                        <div class="flex justify-center gap-4 mt-4 mx-auto max-w-md">
+                            <div class="stat-card bg-gradient-to-br from-green-50 to-emerald-50 border border-green-100 rounded-xl p-4 text-center w-32">
+                                <div id="successPagesCount" class="text-3xl font-bold text-green-700 mb-1">0</div>
+                                <div class="text-sm text-green-600">Pages Processed</div>
+                            </div>
+                            <div class="stat-card bg-gradient-to-br from-blue-50 to-cyan-50 border border-blue-100 rounded-xl p-4 text-center w-32">
+                                <div id="successTimeTaken" class="text-3xl font-bold text-blue-700 mb-1">0s</div>
+                                <div class="text-sm text-blue-600">Processing Time</div>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
                 <!-- Action Buttons -->
-                <div class="space-y-4 mb-8">
-                    <button id="downloadAllBtn" class="btn-primary w-full py-4 text-lg font-bold hover:scale-105 transition-transform duration-200 shadow-lg">
+                <div class="flex-shrink-0 mt-4 mb-4">
+                    <button id="downloadAllBtn" class="btn-primary w-full py-3 text-lg font-bold hover:scale-[1.02] transition-transform duration-200 shadow-lg">
                         <i class="fas fa-download mr-2"></i>Download All Results
                     </button>
                 </div>
 
-                <!-- Results Preview -->
-                <div id="resultsPreview" class="mt-8 p-6 bg-gray-50 rounded-xl max-h-60 overflow-y-auto">
-                    <div class="flex justify-between items-center mb-3">
-                        <h3 class="font-bold text-lg">Results Preview</h3>
-                        <div class="flex space-x-2">
-                            <button id="prevResultPage" class="btn-secondary text-sm py-1 px-3">
+                <!-- Right Side: Results Preview -->
+                <div id="resultsPreview" class="flex-1 flex flex-col bg-gray-50 rounded-xl p-4 min-h-0 overflow-hidden">
+                    <!-- Header with title only -->
+                    <h3 class="font-bold text-lg mb-3 flex-shrink-0">Results Preview</h3>
+
+                    <!-- Content Box with scrollable area - Fixed layout -->
+                    <div class="bg-white rounded-lg p-4 flex-1 min-h-0 flex flex-col shadow-sm">
+                        <div id="resultsPreviewContent" class="text-left text-sm text-gray-700 whitespace-pre-wrap overflow-y-auto flex-1">
+                            <p class="text-center text-gray-500 py-8">Loading results...</p>
+                        </div>
+                    </div>
+
+                    <!-- Pagination controls -->
+                    <div class="flex justify-center mt-3 flex-shrink-0">
+                        <div class="flex space-x-2 items-center">
+                            <button id="prevResultPage" class="btn-secondary text-sm py-1.5 px-3">
                                 <i class="fas fa-chevron-left mr-1"></i>Prev
                             </button>
-                            <span id="resultPageNumber" class="text-sm">Page 1 of <span id="totalResultPages">1</span></span>
-                            <button id="nextResultPage" class="btn-secondary text-sm py-1 px-3">
+                            <span id="resultPageNumber" class="text-sm text-gray-600">Page 1 of <span id="totalResultPages">1</span></span>
+                            <button id="nextResultPage" class="btn-secondary text-sm py-1.5 px-3">
                                 Next<i class="fas fa-chevron-right ml-1"></i>
                             </button>
                         </div>
-                    </div>
-                    <div id="resultsPreviewContent" class="text-left text-sm text-gray-700 whitespace-pre-wrap">
-                        <p class="text-center text-gray-500">Loading results...</p>
                     </div>
                 </div>
             </div>
