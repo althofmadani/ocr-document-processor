@@ -152,8 +152,9 @@ class OCRProvider(ABC):
                 # Calculate delay with jitter: base * 2^attempt + random
                 delay = base_delay * (2 ** attempt) + random.uniform(0, 1)
                 
-                # Log the retry (using print as a simple fallback if logger isn't available)
-                print(f"Transient error: {e}. Retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries})...")
+                # Log the retry
+                logger = get_logger(__name__)
+                logger.warning(f"Transient error: {e}. Retrying in {delay:.2f}s (attempt {attempt + 1}/{max_retries})...")
                 time.sleep(delay)
     
     @property

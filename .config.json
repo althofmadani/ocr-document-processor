@@ -4,7 +4,7 @@
     "timeout": "600",
     "parallel_processing": false,
     "qwen_vl_model": "qwen/qwen3-vl-8b",
-    "ollama_model": "devstral-small-2:24b-cloud",
+    "ollama_model": "gemma3:27b-cloud",
     "lmstudio_base_url": "http://localhost:1234/v1",
     "lmstudio_api_key": "lm-studio",
     "lmstudio_model": "qwen/qwen3-vl-8b",

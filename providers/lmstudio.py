@@ -101,7 +101,8 @@ class LMStudioProvider(OCRProvider):
             )
             return self.health_check()
         except Exception as e:
-            print(f"Failed to initialize LM Studio client: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Failed to initialize LM Studio client: {e}")
             return False
     
     def _get_ocr_prompt(self, page_number: int) -> str:
@@ -196,7 +197,8 @@ class LMStudioProvider(OCRProvider):
 
             return models
         except Exception as e:
-            print(f"Error fetching models from LM Studio: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"Error fetching models from LM Studio: {e}")
             return []
     
     def is_vision_model(self, model_id: str) -> bool:
@@ -227,10 +229,12 @@ class LMStudioProvider(OCRProvider):
         vision_models = [mi.id for mi in model_infos if mi.is_vision]
         
         if vision_models:
-            print(f"Found vision models: {vision_models}")
+            logger = get_logger(__name__)
+            logger.info(f"Found vision models: {vision_models}")
             return vision_models[0]
         
-        print("No auto-detected vision models found. Using fallback.")
+        logger = get_logger(__name__)
+        logger.info("No auto-detected vision models found. Using fallback.")
         return fallback or self.model
     
     def health_check(self) -> bool:
@@ -248,7 +252,8 @@ class LMStudioProvider(OCRProvider):
             self._client.models.list()
             return True
         except Exception as e:
-            print(f"LM Studio health check failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"LM Studio health check failed: {e}")
             return False
     
     def warmup(self) -> bool:
@@ -269,11 +274,13 @@ class LMStudioProvider(OCRProvider):
             
             # Check if our model is in the list
             if self.model not in model_ids:
-                print(f"Model '{self.model}' not found in available models: {model_ids}")
+                logger = get_logger(__name__)
+                logger.warning(f"Model '{self.model}' not found in available models: {model_ids}")
                 # Try to find a similar vision model
                 for model_id in model_ids:
                     if self.is_vision_model(model_id):
-                        print(f"Using alternative vision model: {model_id}")
+                        logger = get_logger(__name__)
+                        logger.info(f"Using alternative vision model: {model_id}")
                         return True
                 return False
             
@@ -285,7 +292,8 @@ class LMStudioProvider(OCRProvider):
             )
             return True
         except Exception as e:
-            print(f"LM Studio warmup failed: {e}")
+            logger = get_logger(__name__)
+            logger.error(f"LM Studio warmup failed: {e}")
             return False
     
     def cleanup(self):
@@ -325,29 +333,36 @@ def create_lmstudio_provider(
 if __name__ == "__main__":
     # Quick test of the provider
     if len(sys.argv) < 2:
-        print("Usage: python lmstudio.py <IMAGE_PATH>")
+        logger = get_logger(__name__)
+        logger.info("Usage: python lmstudio.py <IMAGE_PATH>")
         sys.exit(1)
     
     from pathlib import Path
     image_path = Path(sys.argv[1])
     
     if not image_path.exists():
-        print(f"Error: Image file not found: {image_path}")
+        logger = get_logger(__name__)
+        logger.error(f"Error: Image file not found: {image_path}")
         sys.exit(1)
     
     provider = create_lmstudio_provider()
     
     if provider.health_check():
-        print(f"LM Studio connected successfully")
-        print(f"Available models: {provider.get_available_models()}")
+        logger = get_logger(__name__)
+        logger.info(f"LM Studio connected successfully")
+        logger = get_logger(__name__)
+        logger.info(f"Available models: {provider.get_available_models()}")
         
         # Process a test image
         with open(image_path, 'rb') as f:
             image_data = f.read()
         
-        print(f"Processing image: {image_path}")
+        logger = get_logger(__name__)
+        logger.info(f"Processing image: {image_path}")
         text = provider.process_page(image_data)
-        print(f"Extracted text:\n{text}")
+        logger = get_logger(__name__)
+        logger.info(f"Extracted text:\n{text}")
     else:
-        print("LM Studio not accessible. Make sure the server is running.")
+        logger = get_logger(__name__)
+        logger.error("LM Studio not accessible. Make sure the server is running.")
 

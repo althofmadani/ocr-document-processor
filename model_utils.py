@@ -20,7 +20,8 @@ try:
     OPENAI_AVAILABLE = True
 except ImportError:
     OPENAI_AVAILABLE = False
-    print("OpenAI client not installed. Model utilities limited.")
+    logger = get_logger(__name__)
+    logger.warning("OpenAI client not installed. Model utilities limited.")
 
 # Import shared constants to eliminate redundancy
 # Use deferred import to avoid circular dependency with providers package
@@ -156,11 +157,13 @@ def get_available_models(base_url: str, api_key: str,
     )
 
     if not force_refresh and not cache_expired and cache_key in _models_cache:
-        print(f"Using cached models (cached {int(current_time - _cache_timestamps[cache_key])}s ago)")
+        logger = get_logger(__name__)
+        logger.info(f"Using cached models (cached {int(current_time - _cache_timestamps[cache_key])}s ago)")
         return _models_cache[cache_key]
 
     if not OPENAI_AVAILABLE:
-        print("OpenAI client not available. Providing common default models as fallback.")
+        logger = get_logger(__name__)
+        logger.warning("OpenAI client not available. Providing common default models as fallback.")
         fallback_models = _get_fallback_models()
         _models_cache[cache_key] = fallback_models
         _cache_timestamps[cache_key] = current_time
@@ -170,7 +173,8 @@ def get_available_models(base_url: str, api_key: str,
         client = OpenAI(base_url=base_url, api_key=api_key)
         response = client.models.list()
     except Exception as conn_error:
-        print(f"Connection error when fetching models: {conn_error}")
+        logger = get_logger(__name__)
+        logger.error(f"Connection error when fetching models: {conn_error}")
         fallback_models = _get_fallback_models()
         _models_cache[cache_key] = fallback_models
         _cache_timestamps[cache_key] = current_time
@@ -203,7 +207,8 @@ def get_available_models(base_url: str, api_key: str,
 
     _models_cache[cache_key] = models
     _cache_timestamps[cache_key] = current_time
-    print(f"Fetched {len(models)} models from API")
+    logger = get_logger(__name__)
+    logger.info(f"Fetched {len(models)} models from API")
     return models
 
 
@@ -246,7 +251,8 @@ def test_model_vision_capability(client, model_id: str, timeout: int = 10) -> bo
             result = future.result(timeout=min(timeout + 2, 15))
             return result
     except concurrent.futures.TimeoutError:
-        print(f"Warning: Vision capability test timed out for {model_id}")
+        logger = get_logger(__name__)
+        logger.warning(f"Warning: Vision capability test timed out for {model_id}")
         return False
     except Exception as e:
         error_str = str(e).lower()
@@ -258,7 +264,8 @@ def test_model_vision_capability(client, model_id: str, timeout: int = 10) -> bo
         if any(indicator in error_str for indicator in unsupported_indicators):
             return False
         else:
-            print(f"Warning: Could not determine vision capability for {model_id}: {e}")
+            logger = get_logger(__name__)
+            logger.warning(f"Warning: Could not determine vision capability for {model_id}: {e}")
             return False
 
 
@@ -431,7 +438,8 @@ def get_best_vision_model(base_url: str, api_key: str, fallback: str) -> str:
     vision_models = [m.id for m in models if m.is_vision]
     
     if vision_models:
-        print(f"Found vision models: {vision_models}")
+        logger = get_logger(__name__)
+        logger.info(f"Found vision models: {vision_models}")
         preferred_order = ['qwen', 'llava', 'gpt', 'claude', 'gemini']
         for pref in preferred_order:
             for vm in vision_models:
@@ -439,7 +447,8 @@ def get_best_vision_model(base_url: str, api_key: str, fallback: str) -> str:
                     return vm
         return vision_models[0]
     
-    print("No auto-detected vision models found. Using fallback.")
+    logger = get_logger(__name__)
+    logger.info("No auto-detected vision models found. Using fallback.")
     return fallback
 
 
@@ -469,14 +478,16 @@ def clear_model_cache() -> None:
     global _models_cache, _cache_timestamps
     _models_cache.clear()
     _cache_timestamps.clear()
-    print("Model cache cleared")
+    logger = get_logger(__name__)
+    logger.info("Model cache cleared")
 
 
 def refresh_models_from_api(base_url: str, api_key: str, test_vision_capabilities: bool = True) -> List[ModelInfo]:
     """Force refresh models from the API by bypassing cache."""
     try:
         if not OPENAI_AVAILABLE:
-            print("OpenAI client not available for model fetching.")
+            logger = get_logger(__name__)
+            logger.warning("OpenAI client not available for model fetching.")
             return []
 
         client = OpenAI(base_url=base_url, api_key=api_key)
@@ -510,11 +521,13 @@ def refresh_models_from_api(base_url: str, api_key: str, test_vision_capabilitie
         _models_cache[cache_key] = models
         _cache_timestamps[cache_key] = time.time()
 
-        print(f"Refreshed {len(models)} models from API")
+        logger = get_logger(__name__)
+        logger.info(f"Refreshed {len(models)} models from API")
         return models
 
     except Exception as e:
-        print(f"Error refreshing models from API: {e}")
+        logger = get_logger(__name__)
+        logger.error(f"Error refreshing models from API: {e}")
         return []
 
 

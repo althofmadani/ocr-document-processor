@@ -16,11 +16,13 @@ import shutil
 import random
 import string
 
+from constants import DEFAULT_TASK_TIMEOUT_MINUTES, CLEANUP_INTERVAL_SECONDS
+
 
 class Session:
     """Represents a single OCR processing session."""
 
-    def __init__(self, session_id: str, ttl_minutes: int = 60):
+    def __init__(self, session_id: str, ttl_minutes: int = DEFAULT_TASK_TIMEOUT_MINUTES):
         self.id = session_id
         self.created_at = datetime.now()
         self.ttl_minutes = ttl_minutes
@@ -88,11 +90,11 @@ class Session:
 class SessionManager:
     """Manages all OCR sessions with automatic cleanup."""
 
-    def __init__(self, ttl_minutes: int = 60):
+    def __init__(self, ttl_minutes: int = DEFAULT_TASK_TIMEOUT_MINUTES):
         self.sessions: Dict[str, Session] = {}
         self.ttl_minutes = ttl_minutes
         self.lock = threading.Lock()
-        self.cleanup_interval = 300  # 5 minutes
+        self.cleanup_interval = CLEANUP_INTERVAL_SECONDS  # 5 minutes
         self._start_cleanup_thread()
 
     def create_session(self) -> Session:

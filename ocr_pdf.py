@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Tuple
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from constants import DEFAULT_MAX_IMAGE_SIZE
+
 import fitz
 from tqdm import tqdm
 from PIL import Image
@@ -46,10 +48,11 @@ except ImportError:
         """Dummy decorator when tenacity is not available."""
         return func
 
-    print("⚠️ tenacity not installed. Retry logic disabled. Install with: pip install tenacity")
+    logger = get_logger(__name__)
+    logger.warning("tenacity not installed. Retry logic disabled. Install with: pip install tenacity")
 
 
-def compress_image(image_data: bytes, max_size: int = 1024,
+def compress_image(image_data: bytes, max_size: int = DEFAULT_MAX_IMAGE_SIZE,
                    quality: int = 75, provider_type: str = 'local') -> bytes:
     """
     Compress image to reduce size while maintaining readability.
@@ -63,7 +66,8 @@ def compress_image(image_data: bytes, max_size: int = 1024,
 
         # Validate that the input is actually an image
         if not image_data or len(image_data) == 0:
-            print("⚠️ Image data is empty")
+            logger = get_logger(__name__)
+            logger.warning("Image data is empty")
             return image_data
 
         img = Image.open(BytesIO(image_data))
@@ -71,12 +75,14 @@ def compress_image(image_data: bytes, max_size: int = 1024,
         # Validate image dimensions
         width, height = img.size
         if width <= 0 or height <= 0:
-            print(f"⚠️ Invalid image dimensions: {width}x{height}")
+            logger = get_logger(__name__)
+            logger.warning(f"Invalid image dimensions: {width}x{height}")
             return image_data
 
         # Validate image format
         if img.format not in ['JPEG', 'PNG', 'TIFF', 'BMP', 'WEBP']:
-            print(f"⚠️ Unsupported image format: {img.format}")
+            logger = get_logger(__name__)
+            logger.warning(f"Unsupported image format: {img.format}")
             return image_data
 
         if img.mode in ('RGBA', 'P', 'CMYK', 'LAB', 'HSV', 'YCbCr', 'I', 'F'):
@@ -98,7 +104,8 @@ def compress_image(image_data: bytes, max_size: int = 1024,
         return compressed if len(compressed) < len(image_data) else image_data
 
     except Exception as e:
-        print(f"⚠️ Image compression failed: {e}")
+        logger = get_logger(__name__)
+        logger.warning(f"Image compression failed: {e}")
         return image_data
 
 
@@ -743,7 +750,8 @@ def run_ocr(
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python ocr_pdf.py <PDF_PATH>")
+        logger = get_logger(__name__)
+        logger.info("Usage: python ocr_pdf.py <PDF_PATH>")
         sys.exit(1)
 
     pdf_path = sys.argv[1]
