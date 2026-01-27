@@ -314,7 +314,8 @@ def run_ocr(
     api_key: Optional[str] = None,
     timeout: Optional[int] = None,
     use_parallel: Optional[bool] = None,
-    original_filename: Optional[str] = None
+    original_filename: Optional[str] = None,
+    session_id: Optional[str] = None
 ) -> None:
     """
     Run OCR processing on a PDF file with parallel processing for speed.
@@ -347,7 +348,13 @@ def run_ocr(
     if original_filename:
         # Remove file extension and create a unique identifier
         original_name = Path(original_filename).stem
-        unique_suffix = f"_{task_id}" if task_id else f"_{int(time.time())}"
+        # Use session_id if available, otherwise use task_id, fallback to timestamp
+        if session_id:
+            unique_suffix = f"_{session_id}"
+        elif task_id:
+            unique_suffix = f"_{task_id}"
+        else:
+            unique_suffix = f"_{int(time.time())}"
         out_dir = out_dir / f"{original_name}{unique_suffix}"
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -741,5 +748,5 @@ if __name__ == "__main__":
 
     pdf_path = sys.argv[1]
     original_filename = os.path.basename(pdf_path)  # Extract original filename
-    run_ocr(pdf_path, original_filename=original_filename)
+    run_ocr(pdf_path, original_filename=original_filename, session_id=None)
 

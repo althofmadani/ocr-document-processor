@@ -388,7 +388,8 @@ def _register_routes(app: Flask) -> None:
                 api_key=provider_config.api_key,
                 timeout=timeout_int,
                 use_parallel=use_parallel,
-                original_filename=task.get('original_filename', None)
+                original_filename=task.get('original_filename', None),
+                session_id=task.get('session_id', None)
             )
         except Exception as e:
             print(f"Background thread error: {e}")
