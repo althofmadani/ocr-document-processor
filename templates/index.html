@@ -391,6 +391,25 @@
             }
         }
 
+        /* Toast close button styling */
+        .close-btn {
+            background: transparent !important;
+            border: none;
+            font-size: 1.25rem;
+            padding: 0.5rem;
+            cursor: pointer;
+            color: #4b5563; /* gray-600 */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .close-btn:hover {
+            color: #1f2937; /* gray-800 */
+            background-color: #f3f4f6; /* gray-100 */
+            border-radius: 0.375rem; /* rounded */
+        }
+
         /* Success Modal Overlay Fix */
         .modal-backdrop {
             z-index: 1050 !important;
@@ -689,11 +708,13 @@
         </div> <!-- Close dashboard-content -->
 
         <!-- Toast Container for notifications -->
-        <div class="position-fixed top-0 end-0 p-3" style="z-index: 9999; margin-top: 64px;">
-            <div id="liveToast" class="toast align-items-center border-0 shadow-lg" role="alert" aria-live="assertive" aria-atomic="true">
-                <div class="d-flex">
-                    <div id="toastMessage" class="toast-body py-3 px-4"></div>
-                    <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+        <div class="fixed top-0 right-0 p-3" style="z-index: 9999; margin-top: 64px;">
+            <div id="liveToast" class="toast bg-white rounded-lg shadow-lg border-0" role="alert" aria-live="assertive" aria-atomic="true">
+                <div class="flex items-center">
+                    <div id="toastMessage" class="py-3 px-4 flex-grow"></div>
+                    <button type="button" class="close-btn text-white bg-transparent ml-2 self-center" data-bs-dismiss="toast" aria-label="Close">
+                        <i class="fas fa-times"></i>
+                    </button>
                 </div>
             </div>
         </div>
@@ -735,16 +756,23 @@
                     const toastBody = document.getElementById('toastMessage');
 
                     toastBody.textContent = message;
-                    toastEl.className = 'toast align-items-center border-0';
 
+                    // Reset classes and add base classes
+                    toastEl.className = 'toast bg-white rounded-lg shadow-lg border-0';
+
+                    // Add color-specific classes based on type
                     if (type === 'success') {
-                        toastEl.classList.add('text-bg-success');
+                        toastEl.classList.add('border-l-4', 'border-green-500');
+                        toastBody.className = 'py-3 px-4 flex-grow text-green-700';
                     } else if (type === 'error') {
-                        toastEl.classList.add('text-bg-danger');
+                        toastEl.classList.add('border-l-4', 'border-red-500');
+                        toastBody.className = 'py-3 px-4 flex-grow text-red-700';
                     } else if (type === 'warning') {
-                        toastEl.classList.add('text-bg-warning');
-                    } else {
-                        toastEl.classList.add('text-bg-info');
+                        toastEl.classList.add('border-l-4', 'border-yellow-500');
+                        toastBody.className = 'py-3 px-4 flex-grow text-yellow-700';
+                    } else { // info
+                        toastEl.classList.add('border-l-4', 'border-blue-500');
+                        toastBody.className = 'py-3 px-4 flex-grow text-blue-700';
                     }
 
                     const toast = new bootstrap.Toast(toastEl, { delay: 4000 });
