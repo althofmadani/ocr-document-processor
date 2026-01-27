@@ -2789,6 +2789,12 @@
             }
 
         });
+
+        // Cleanup uploaded files when page is unloaded
+        window.addEventListener('beforeunload', function() {
+            // Send a request to cleanup uploaded files
+            navigator.sendBeacon('/cleanup_uploads', '');
+        });
     </script>
 
     <!-- Success Page View -->

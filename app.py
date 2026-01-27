@@ -967,6 +967,15 @@ def _register_routes(app: Flask) -> None:
         filename = os.path.basename(full_path)
 
         return send_from_directory(directory, filename, as_attachment=True)
+
+    @app.route('/cleanup_uploads', methods=['POST'])
+    def cleanup_uploads():
+        """Clean up uploaded files when page is refreshed."""
+        try:
+            cleanup_uploaded_files()
+            return jsonify({'message': 'Uploaded files cleaned up successfully'})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
     
     @app.route('/config', methods=['GET', 'POST'])
     def config_route():
@@ -1165,8 +1174,26 @@ def save_config(config: AppConfig) -> None:
     config.to_file()
 
 
+def cleanup_uploaded_files():
+    """Clean up uploaded files in the uploads directory."""
+    import glob
+    upload_dir = get_config().flask.upload_folder
+
+    # Clean up session directories
+    session_dirs = os.path.join(upload_dir, "sessions", "*")
+    for session_dir in glob.glob(session_dirs):
+        try:
+            shutil.rmtree(session_dir)
+            print(f"Cleaned up session directory: {session_dir}")
+        except Exception as e:
+            print(f"Error cleaning up session directory {session_dir}: {e}")
+
 # Create app instance for development
 app = create_app()
+
+# Perform cleanup when the app starts
+with app.app_context():
+    cleanup_uploaded_files()
 
 
 if __name__ == '__main__':
