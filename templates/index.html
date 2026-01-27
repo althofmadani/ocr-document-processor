@@ -2836,6 +2836,16 @@
 
         });
 
+        // Clear results when page loads
+        $(window).on('load', function() {
+            // Clear any existing results when the page loads
+            $.post('/results/clear', function (response) {
+                console.log('Results cleared on page load');
+            }).fail(function (xhr) {
+                console.log('Could not clear results on page load (may be empty)');
+            });
+        });
+
         // Cleanup uploaded files when page is unloaded
         window.addEventListener('beforeunload', function() {
             // Send a request to cleanup uploaded files
