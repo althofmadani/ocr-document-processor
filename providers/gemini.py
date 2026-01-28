@@ -17,10 +17,11 @@ from .constants import (
     is_vision_model as check_vision_model,
 )
 from model_utils import ModelInfo
+from logging_config import get_logger
 
 
 # Default vision model for Gemini
-DEFAULT_GEMINI_MODEL = "gemini-1.5-pro"
+DEFAULT_GEMINI_MODEL = "gemini-3-flash"
 
 
 class GeminiProvider(OCRProvider):

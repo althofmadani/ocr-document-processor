@@ -137,6 +137,8 @@ from constants import (
     ZIP_CLEANUP_HOURS as CONST_ZIP_CLEANUP_HOURS
 )
 
+from logging_config import get_logger
+
 # Use the constants with aliases to avoid conflicts
 DEFAULT_MAX_IMAGE_SIZE = CONST_DEFAULT_MAX_IMAGE_SIZE
 MAX_WORKERS_DEFAULT = CONST_MAX_WORKERS_DEFAULT
@@ -148,9 +150,9 @@ class OCRConfig:
     """OCR processing configuration."""
     # Image processing - OPTIMIZED FOR SPEED
     image_scale: float = 1.0  # Rendering scale (1.0 = 72 DPI, 2.0 = 144 DPI)
-    image_max_size: int = DEFAULT_MAX_IMAGE_SIZE  # Max dimension (reduced from 2048 for speed)
-    image_quality: int = 75  # Compression quality (reduced from 85 for speed)
-    compression_threshold_bytes: int = 200000  # 200KB threshold for compression
+    image_max_size: int = 768  # Max dimension (reduced from 1024 for speed)
+    image_quality: int = 65  # Compression quality (reduced from 75 for speed)
+    compression_threshold_bytes: int = 150000  # 150KB threshold for compression
 
     # Parallel processing settings
     max_workers: int = MAX_WORKERS_DEFAULT  # Number of parallel workers for page processing
@@ -168,6 +170,13 @@ class OCRConfig:
     # Output settings
     output_directory: str = "ocr_output"
     
+    # Memory optimization settings
+    enable_aggressive_gc: bool = True  # Force garbage collection for memory management
+    gc_interval: int = 2  # Collect garbage after every N pages during rendering
+    max_memory_mb: int = 2048  # Max memory usage in MB before reducing workers
+    use_disk_cache: bool = False  # Cache pages to disk instead of RAM (experimental)
+    use_streaming_mode: bool = True  # Use streaming batch processing for large PDFs
+    
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         return {
@@ -182,7 +191,11 @@ class OCRConfig:
             'retry_max_wait': self.retry_max_wait,
             'task_timeout_minutes': self.task_timeout_minutes,
             'zip_cleanup_hours': self.zip_cleanup_hours,
-            'output_directory': self.output_directory
+            'output_directory': self.output_directory,
+            'enable_aggressive_gc': self.enable_aggressive_gc,
+            'gc_interval': self.gc_interval,
+            'max_memory_mb': self.max_memory_mb,
+            'use_disk_cache': self.use_disk_cache
         }
 
 

@@ -173,6 +173,15 @@
             transform: translateX(1.5rem);
         }
 
+        /* Off state styling */
+        .switch-checkbox:not(:checked) + label {
+            background-color: #d1d5db; /* gray-300 */
+        }
+        
+        .switch-checkbox:not(:checked) + label .switch-toggle {
+            transform: translateX(0);
+        }
+
         .btn-ghost {
             background-color: transparent;
             border: none;
@@ -502,6 +511,113 @@
         /* Ensure dashboard content is not interactive when success page is shown */
         .dashboard-content.hidden {
             display: none;
+        }
+
+        /* =====================
+           Cancel Animation Styles
+           ===================== */
+        .cancel-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.6);
+            backdrop-filter: blur(4px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.3s ease, visibility 0.3s ease;
+        }
+
+        .cancel-overlay.active {
+            opacity: 1;
+            visibility: visible;
+        }
+
+        .cancel-modal {
+            background: white;
+            border-radius: 1.5rem;
+            padding: 2.5rem;
+            text-align: center;
+            max-width: 400px;
+            width: 90%;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+            transform: scale(0.9);
+            transition: transform 0.3s ease;
+        }
+
+        .cancel-overlay.active .cancel-modal {
+            transform: scale(1);
+        }
+
+        .cancel-spinner {
+            width: 64px;
+            height: 64px;
+            border: 4px solid #fee2e2;
+            border-top-color: #ef4444;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 1.5rem;
+        }
+
+        .cancel-success-icon {
+            width: 64px;
+            height: 64px;
+            margin: 0 auto 1.5rem;
+            background: #10b981;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            animation: scaleIn 0.3s ease;
+        }
+
+        .cancel-success-icon i {
+            color: white;
+            font-size: 2rem;
+        }
+
+        .cancel-title {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: #1a1f36;
+            margin-bottom: 0.5rem;
+        }
+
+        .cancel-message {
+            color: #6b7280;
+            margin-bottom: 1.5rem;
+        }
+
+        .cancel-progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e5e7eb;
+            border-radius: 9999px;
+            overflow: hidden;
+            margin-bottom: 1rem;
+        }
+
+        .cancel-progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ef4444, #f87171);
+            border-radius: 9999px;
+            width: 0%;
+            transition: width 0.3s ease;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        @keyframes scaleIn {
+            0% { transform: scale(0); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
         }
     </style>
 </head>
@@ -951,6 +1067,9 @@
             let uploadError = null;
             let pollingRetries = 0;
             const maxPollingRetries = 5;
+            
+            // Track last logged status to avoid duplicate log entries
+            let lastLoggedStatus = null;
 
             // =====================
             // Centralized State Management
@@ -1226,6 +1345,13 @@
                 clearSavedTaskId();
                 currentTaskId = null;
                 currentSessionId = null;  // Clear session ID
+                
+                // Clear saved session ID
+                try {
+                    sessionStorage.removeItem('ocr_sessionId');
+                    sessionStorage.removeItem('ocr_sessionTimestamp');
+                } catch (e) {}
+                
                 uploadArea.show();
                 progressContainer.addClass('hidden');
                 resultsContainer.hide();
@@ -1385,7 +1511,168 @@
             });
 
 
-            // Cancel session button action
+            // =====================
+            // Cancel Session with Animation
+            // =====================
+
+            // Show cancel animation overlay
+            function showCancelAnimation() {
+                const overlay = $('#cancelOverlay');
+                const spinner = $('#cancelSpinner');
+                const successIcon = $('#cancelSuccessIcon');
+                const title = $('#cancelTitle');
+                const message = $('#cancelMessage');
+                const progressContainer = $('#cancelProgressContainer');
+                const progressFill = $('#cancelProgressFill');
+
+                // Reset state
+                spinner.show();
+                successIcon.hide();
+                progressContainer.show();
+                progressFill.css('width', '0%');
+                title.text('Cancelling Session...');
+                message.text('Please wait while we cancel the processing session.');
+
+                // Show overlay
+                overlay.addClass('active');
+
+                // Animate progress
+                let progress = 0;
+                const progressInterval = setInterval(() => {
+                    progress += Math.random() * 15;
+                    if (progress > 70) progress = 70;
+                    progressFill.css('width', progress + '%');
+                }, 100);
+
+                return progressInterval;
+            }
+
+            // Hide cancel animation overlay
+            function hideCancelAnimation(progressInterval, showSuccess = true) {
+                const overlay = $('#cancelOverlay');
+                const spinner = $('#cancelSpinner');
+                const successIcon = $('#cancelSuccessIcon');
+                const title = $('#cancelTitle');
+                const message = $('#cancelMessage');
+                const progressContainer = $('#cancelProgressContainer');
+                const progressFill = $('#cancelProgressFill');
+
+                // Clear progress interval if provided
+                if (progressInterval) {
+                    clearInterval(progressInterval);
+                }
+
+                // Animate to 100% and show success
+                progressFill.css('width', '100%');
+
+                if (showSuccess) {
+                    setTimeout(() => {
+                        spinner.hide();
+                        successIcon.show();
+                        title.text('Session Cancelled');
+                        message.text('The processing session has been cancelled successfully.');
+                        progressContainer.hide();
+                    }, 300);
+                }
+
+                // Hide overlay after delay
+                setTimeout(() => {
+                    overlay.removeClass('active');
+                    // Reset after animation
+                    setTimeout(() => {
+                        spinner.show();
+                        successIcon.hide();
+                        progressContainer.show();
+                        progressFill.css('width', '0%');
+                        title.text('Cancelling Session...');
+                        message.text('Please wait while we cancel the processing session.');
+                    }, 300);
+                }, 1500);
+            }
+
+            // Cancel session function
+            function cancelSessionWithAnimation() {
+                if (!currentSessionId) {
+                    return Promise.resolve(false);
+                }
+
+                const progressInterval = showCancelAnimation();
+
+                return new Promise((resolve) => {
+                    $.ajax({
+                        url: '/session/' + currentSessionId + '/cancel',
+                        type: 'POST',
+                        success: function (response) {
+                            console.log('Session cancelled:', response);
+                            hideCancelAnimation(progressInterval, true);
+                            resolve(true);
+                        },
+                        error: function (xhr) {
+                            console.error('Error cancelling session:', xhr);
+                            hideCancelAnimation(progressInterval, false);
+                            $('#cancelTitle').text('Cancellation Failed');
+                            $('#cancelMessage').text('Could not cancel the session. Please try again.');
+                            resolve(false);
+                        }
+                    });
+                });
+            }
+
+            // Save session ID to sessionStorage for cross-tab coordination
+            function saveSessionId(sessionId) {
+                try {
+                    sessionStorage.setItem('ocr_sessionId', sessionId);
+                    sessionStorage.setItem('ocr_sessionTimestamp', Date.now().toString());
+                } catch (e) {
+                    console.warn('Session storage not available:', e);
+                }
+            }
+
+            // Get saved session ID
+            function getSavedSessionId() {
+                try {
+                    return sessionStorage.getItem('ocr_sessionId');
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            // Check if session is recent
+            function isSessionRecent() {
+                try {
+                    const timestamp = sessionStorage.getItem('ocr_sessionTimestamp');
+                    if (!timestamp) return false;
+                    const elapsed = Date.now() - parseInt(timestamp);
+                    return elapsed < 5 * 60 * 1000; // 5 minutes
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            // Cancel stale session on page load
+            function cancelStaleSession() {
+                const savedSessionId = getSavedSessionId();
+                if (savedSessionId && isSessionRecent()) {
+                    console.log('[Page Load] Found stale session, cancelling:', savedSessionId);
+                    $.ajax({
+                        url: '/session/' + savedSessionId + '/cancel',
+                        type: 'POST',
+                        success: function (response) {
+                            console.log('[Page Load] Stale session cancelled:', savedSessionId);
+                        },
+                        error: function (xhr) {
+                            console.log('[Page Load] Could not cancel stale session (may already be cancelled)');
+                        }
+                    });
+                    // Clear saved session
+                    try {
+                        sessionStorage.removeItem('ocr_sessionId');
+                        sessionStorage.removeItem('ocr_sessionTimestamp');
+                    } catch (e) {}
+                }
+            }
+
+            // Cancel session button action with animation
             $('#cancelSessionBtn').click(function () {
                 if (!currentSessionId) {
                     // Silent warning - no toast needed for this edge case
@@ -1394,18 +1681,14 @@
 
                 if (!confirm('Are you sure you want to cancel the current session? This will delete all uploaded files and reset the process.')) return;
 
-                // Show visual feedback
+                // Show visual feedback on button
                 const originalText = $('#cancelSessionBtn').html();
                 $('#cancelSessionBtn').prop('disabled', true);
-                $('#cancelSessionBtn').html('<i class="fas fa-spinner fa-spin mr-2"></i> Cancelling...');
+                $('#cancelSessionBtn').html('<i class="fas fa-spinner fa-spin mr-2"></i>');
 
-                // Call the server to cancel the session
-                $.ajax({
-                    url: '/session/' + currentSessionId + '/cancel',
-                    type: 'POST',
-                    success: function (response) {
-                        console.log('Session cancelled:', response);
-
+                // Cancel session with animation
+                cancelSessionWithAnimation().then((success) => {
+                    if (success) {
                         // Clear logs
                         $('#logOutput').empty();
                         addLogEntry('[INFO]', 'Session cancelled and logs cleared', 'blue-400');
@@ -1422,17 +1705,16 @@
                         // Clear task and session IDs
                         currentTaskId = null;
                         currentSessionId = null;
-                    },
-                    error: function (xhr) {
-                        console.error('Error cancelling session:', xhr);
-                        showToast('Error cancelling session: ' + (xhr.responseJSON?.error || 'Unknown error'), 'error');
 
-                        // Restore original button state
+                        // Clear saved session
+                        try {
+                            sessionStorage.removeItem('ocr_sessionId');
+                            sessionStorage.removeItem('ocr_sessionTimestamp');
+                        } catch (e) {}
+                    } else {
+                        // Restore button state on failure
                         $('#cancelSessionBtn').prop('disabled', false);
                         $('#cancelSessionBtn').html(originalText);
-
-                        // Add log entry
-                        addLogEntry('[ERROR]', 'Failed to cancel session: ' + (xhr.responseJSON?.error || 'Unknown error'), 'red-400');
                     }
                 });
             });
@@ -1483,6 +1765,8 @@
 
                         // Save task ID for session persistence
                         saveTaskId(currentTaskId);
+                        // Save session ID for cross-tab coordination and page reload cancellation
+                        saveSessionId(currentSessionId);
 
                         // Reset file input for next upload
                         fileInput.val('');
@@ -1675,18 +1959,19 @@
                 let ocrWidth = 0;
 
                 if (data.status === 'warmup') {
-                    prepWidth = 5;
+                    prepWidth = Math.min(100, Math.max(0, 5 + (data.progress || 0)));
                 } else if (data.status === 'rendering') {
-                    prepWidth = Math.min(100, data.progress * 2);
+                    prepWidth = Math.min(100, Math.max(0, data.progress * 2));
                 } else if (data.status === 'running') {
                     prepWidth = 100;
-                    ocrWidth = Math.min(100, (data.progress - 50) * 2);
+                    // Prevent negative ocrWidth by clamping the calculation
+                    ocrWidth = Math.min(100, Math.max(0, (data.progress - 50) * 2));
                 } else if (data.status === 'completed') {
                     prepWidth = 100;
                     ocrWidth = 100;
                 } else if (data.status === 'paused') {
-                    prepWidth = data.progress <= 50 ? data.progress * 2 : 100;
-                    ocrWidth = data.progress > 50 ? (data.progress - 50) * 2 : 0;
+                    prepWidth = data.progress <= 50 ? Math.min(100, Math.max(0, data.progress * 2)) : 100;
+                    ocrWidth = data.progress > 50 ? Math.min(100, Math.max(0, (data.progress - 50) * 2)) : 0;
                 } else if (data.status === 'error') {
                     prepProgressBar.addClass('bg-red-500');
                     ocrProgressBar.addClass('bg-red-500');
@@ -1697,9 +1982,10 @@
                 ocrProgressBar.css('width', ocrWidth + '%');
                 ocrPercentage.text(Math.round(ocrWidth) + '%');
 
-                // Update circular progress
-                updateCircularProgress(data.progress);
-                overallProgressText.text(data.progress + '%');
+                // Update circular progress with clamping to prevent negative values
+                const clampedProgress = Math.min(100, Math.max(0, data.progress || 0));
+                updateCircularProgress(clampedProgress);
+                overallProgressText.text(clampedProgress + '%');
 
                 // Update file info
                 currentFile.text(data.file_name || '-');
@@ -1921,7 +2207,7 @@
                 // Update the custom dropdown trigger text
                 $('#selectedModelText').html('<span class="text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Loading models...</span>');
 
-                // Ensure options dropdown is visible during loading
+                // Prepare options dropdown for loading state but keep it hidden initially
                 const optionsContainer = $('#customModelSelectOptions');
                 optionsContainer.empty();
                 optionsContainer.append(`
@@ -1929,7 +2215,7 @@
                         <span class="text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Loading models...</span>
                     </div>
                 `);
-                optionsContainer.removeClass('hidden');
+                // Don't show dropdown during initial loading - only show when user clicks the dropdown
 
                 // Send current UI values for base URL and API key
                 const params = new URLSearchParams({
@@ -2083,9 +2369,14 @@
                     $('#apiEndpoint').val(savedEndpoint || data[baseUrlKey] || data.lmstudio_base_url);
                     $('#apiKey').val(savedApiKey || data[apiKeyKey] || data.lmstudio_api_key);
                     $('#timeout').val(data.timeout);
-                    $('#parallelProcessing').prop('checked', data.parallel_processing === true);
+                    // Always default parallel processing to OFF on first page load
+                    // regardless of saved configuration
+                    $('#parallelProcessing').prop('checked', false);
 
-                    // Get the configured model - check both qwen_vl_model (backward compat) and provider-specific key
+                    // Update toggle appearance AFTER checkbox state is set
+                    updateToggleAppearance();
+
+                    // Get the configured model
                     const providerModelKey = `${selectedProvider}_model`;
                     const configuredModel = data.qwen_vl_model || data[providerModelKey] || '';
                     $('#modelIdFallback').val(configuredModel);
@@ -2356,21 +2647,54 @@
                 // including the success page if the task is completed
             });
 
-            // Add beforeunload event to warn user if there's an active task
+            // =====================
+            // Page Unload - Cancel Session
+            // =====================
+            
+            // Track if we're in a navigation away scenario
+            let isUnloading = false;
+
+            // Enhanced beforeunload to cancel session on page close/refresh
             $(window).on('beforeunload', function(e) {
+                isUnloading = true;
+                
                 // Check if there's an active task running
                 if (currentTaskId) {
                     const currentStatus = $('#statusText').text().toLowerCase();
                     const activeStatuses = ['running', 'warmup', 'rendering', 'uploading', 'processing'];
 
                     if (activeStatuses.includes(currentStatus)) {
+                        // Try to cancel the session synchronously before unload
+                        if (currentSessionId) {
+                            // Use sendBeacon for reliable delivery during page unload
+                            const formData = new FormData();
+                            formData.append('session_id', currentSessionId);
+                            
+                            // Use fetch with keepalive as a backup to sendBeacon
+                            fetch('/session/' + currentSessionId + '/cancel', {
+                                method: 'POST',
+                                keepalive: true
+                            }).catch(function(err) {
+                                console.log('[BeforeUnload] Session cancel request sent (may have failed during unload)');
+                            });
+                        }
+
                         const confirmationMessage = 'You have an active OCR process running. Are you sure you want to leave? This will interrupt the processing.';
                         e.returnValue = confirmationMessage;
                         return confirmationMessage;
                     }
                 }
-                // Return undefined for normal navigation
+                
+                // For normal navigation without active processing, just proceed
                 return undefined;
+            });
+
+            // Handle actual unload - cleanup and cancel
+            window.addEventListener('unload', function() {
+                if (currentSessionId && !AppState.isSuccessPageShown) {
+                    // Cancel session on unload
+                    navigator.sendBeacon('/session/' + currentSessionId + '/cancel', '');
+                }
             });
 
             // Auto-update API endpoint based on provider selection
@@ -2437,11 +2761,11 @@
             function loadModelsWithConfig(provider, baseUrl, apiKey, timeout, configuredModel = null) {
                 console.log('[loadModelsWithConfig] Starting - provider:', provider);
                 console.log('[loadModelsWithConfig] configuredModel:', configuredModel);
-                
+
                 // Update the custom dropdown trigger text
                 $('#selectedModelText').html('<span class="text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Loading models...</span>');
 
-                // Ensure options dropdown is visible during loading
+                // Prepare options dropdown for loading state but keep it hidden initially
                 const optionsContainer = $('#customModelSelectOptions');
                 optionsContainer.empty();
                 optionsContainer.append(`
@@ -2449,7 +2773,7 @@
                         <span class="text-gray-400"><i class="fas fa-spinner fa-spin mr-2"></i>Loading models...</span>
                     </div>
                 `);
-                optionsContainer.removeClass('hidden');
+                // Don't show dropdown during initial loading - only show when user clicks the dropdown
 
                 // Send current UI values for base URL and API key
                 const params = new URLSearchParams({
@@ -2638,10 +2962,6 @@
                 });
             }
 
-            // Initialize toggle appearance on page load
-            // Initialize toggle appearance
-            updateToggleAppearance();
-            
             // Bind change event to parallel processing checkbox
             $('#parallelProcessing').on('change', updateToggleAppearance);
 
@@ -2865,6 +3185,13 @@
                     console.log('Could not clear results when closing success page:', xhr);
                 });
 
+                // Also clear ZIP files when hiding success page since users likely downloaded results
+                $.post('/cleanup_zip_files', function (response) {
+                    console.log('ZIP files cleared when closing success page');
+                }).fail(function (xhr) {
+                    console.log('Could not clear ZIP files when closing success page:', xhr);
+                });
+
                 // Show dashboard content
                 $('.dashboard-content').show();
 
@@ -2972,6 +3299,37 @@
                 statusText.addClass('status-' + data.status);
                 statusText.text(data.status.charAt(0).toUpperCase() + data.status.slice(1));
 
+                // Log status changes (including warmup state)
+                if (data.status !== lastLoggedStatus) {
+                    let logColor = 'blue-400';
+                    let logMessage = data.status.charAt(0).toUpperCase() + data.status.slice(1);
+                    
+                    if (data.status === 'warmup') {
+                        logMessage = 'Warming up provider...';
+                        logColor = 'purple-400';
+                    } else if (data.status === 'rendering') {
+                        logMessage = 'Rendering document pages...';
+                    } else if (data.status === 'running') {
+                        logMessage = 'Processing OCR...';
+                        logColor = 'green-400';
+                    } else if (data.status === 'completed') {
+                        logMessage = 'Processing complete!';
+                        logColor = 'green-400';
+                    } else if (data.status === 'error') {
+                        logMessage = 'Error: ' + (data.message || 'Unknown error');
+                        logColor = 'red-400';
+                    } else if (data.status === 'stopped') {
+                        logMessage = 'Processing stopped by user';
+                        logColor = 'yellow-400';
+                    } else if (data.status === 'paused') {
+                        logMessage = 'Processing paused';
+                        logColor = 'yellow-400';
+                    }
+                    
+                    addLogEntry('[STATUS]', logMessage, logColor);
+                    lastLoggedStatus = data.status;
+                }
+
                 // Hide upload area when processing starts or when file is uploaded
                 if (data.status !== 'idle' && data.status !== 'not_found') {
                     uploadArea.hide();
@@ -3010,6 +3368,9 @@
 
         // Clear results when page loads
         $(window).on('load', function() {
+            // Cancel any stale sessions from previous page loads (e.g., browser crash, force close)
+            cancelStaleSession();
+            
             // Clear any existing results when the page loads
             $.post('/results/clear', function (response) {
                 console.log('Results cleared on page load');
@@ -3024,6 +3385,23 @@
             navigator.sendBeacon('/cleanup_uploads', '');
         });
     </script>
+
+    <!-- =====================
+         Cancel Animation Overlay
+         ===================== -->
+    <div id="cancelOverlay" class="cancel-overlay">
+        <div class="cancel-modal">
+            <div id="cancelSpinner" class="cancel-spinner"></div>
+            <div id="cancelSuccessIcon" class="cancel-success-icon" style="display: none;">
+                <i class="fas fa-check"></i>
+            </div>
+            <h3 id="cancelTitle" class="cancel-title">Cancelling Session...</h3>
+            <p id="cancelMessage" class="cancel-message">Please wait while we cancel the processing session.</p>
+            <div id="cancelProgressContainer" class="cancel-progress-bar">
+                <div id="cancelProgressFill" class="cancel-progress-fill"></div>
+            </div>
+        </div>
+    </div>
 
     <!-- Success Page View -->
     <div id="successPage" class="hidden fixed inset-0 bg-gradient-to-br from-green-50 to-emerald-100 z-50 flex items-center justify-center p-4 md:p-6">

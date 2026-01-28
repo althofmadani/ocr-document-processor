@@ -11,6 +11,7 @@ import os
 import base64
 import time
 import threading
+import gc
 from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Tuple
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -25,6 +26,9 @@ from io import BytesIO
 # Import the provider system
 from providers import get_provider, ProviderConfig
 
+# Import cache manager
+from cache_manager import get_cache
+
 # Import configuration
 from config import get_config, OCRConfig
 from exceptions import (
@@ -35,7 +39,7 @@ from exceptions import (
 )
 
 # Import logging
-from logging_config import get_ocr_logger
+from logging_config import get_ocr_logger, get_logger
 
 # Configure retry decorator if tenacity is available
 try:
@@ -50,6 +54,76 @@ except ImportError:
 
     logger = get_logger(__name__)
     logger.warning("tenacity not installed. Retry logic disabled. Install with: pip install tenacity")
+
+
+# Memory monitoring functions for optimization
+import psutil
+from typing import Dict, Optional
+
+def check_memory_usage() -> Dict[str, float]:
+    """
+    Monitor current memory usage of the OCR process.
+    
+    Returns:
+        Dictionary containing memory metrics:
+        - rss_mb: Resident set size in MB
+        - vms_mb: Virtual memory size in MB
+        - percent: Memory usage percentage
+    """
+    try:
+        process = psutil.Process(os.getpid())
+        mem_info = process.memory_info()
+        return {
+            'rss_mb': mem_info.rss / (1024 * 1024),  # Resident set size
+            'vms_mb': mem_info.vms / (1024 * 1024),  # Virtual memory
+            'percent': process.memory_percent()
+        }
+    except:
+        return {'rss_mb': 0, 'vms_mb': 0, 'percent': 0}
+
+
+def should_reduce_workers(max_memory_mb: int = 2048) -> bool:
+    """
+    Check if memory usage exceeds threshold and workers should be reduced.
+    
+    Args:
+        max_memory_mb: Maximum memory threshold in MB
+        
+    Returns:
+        True if memory usage exceeds threshold, False otherwise
+    """
+    mem_info = check_memory_usage()
+    return mem_info['rss_mb'] > max_memory_mb
+
+
+def get_optimal_batch_size(total_pages: int, 
+                          base_batch_size: int = 10,
+                          max_memory_mb: int = 2048) -> int:
+    """
+    Calculate optimal batch size based on available memory and total pages.
+    
+    Args:
+        total_pages: Total number of pages in the PDF
+        base_batch_size: Base batch size to use when memory is available
+        max_memory_mb: Maximum memory threshold in MB
+        
+    Returns:
+        Optimal batch size (1 or higher)
+    """
+    # Check current memory usage
+    current_memory = check_memory_usage()
+    available_memory_mb = max_memory_mb - current_memory['rss_mb']
+    
+    # If plenty of memory available, use base batch size
+    if available_memory_mb > max_memory_mb * 0.5:
+        return min(base_batch_size, total_pages)
+    
+    # If memory is getting tight, reduce batch size
+    if available_memory_mb > max_memory_mb * 0.3:
+        return max(1, base_batch_size // 2)
+    
+    # If memory is critically low, use minimum batch size
+    return 1
 
 
 def compress_image(image_data: bytes, max_size: int = DEFAULT_MAX_IMAGE_SIZE,
@@ -201,52 +275,197 @@ def _write_error_outputs(out_dir: Path, total_pages: int, error_message: str, lo
         logger.error(f"Failed to write combined error file: {e}")
 
 
-def _pre_render_pages(doc: fitz.Document, ocr_config: OCRConfig, 
-                      logger, progress_callback: Optional[Callable], 
+def _pre_render_pages(doc: fitz.Document, ocr_config: OCRConfig,
+                      logger, progress_callback: Optional[Callable],
                       task_id: Optional[str],
                       get_status_callback: Optional[Callable] = None,
                       provider_type: str = 'local') -> List[bytes]:
     """
-    Pre-render and cache all pages from PDF into memory.
+    Pre-render and cache pages from PDF into memory.
+    Implements streaming/batch processing for large PDFs to reduce memory footprint.
+    
+    For small PDFs (<=10 pages), uses the original single-pass approach.
+    For large PDFs (>10 pages), uses streaming batch processing to limit memory usage.
+    """
+    total_pages = doc.page_count
+    
+    # Use streaming mode if enabled and document has more than 10 pages
+    use_streaming = getattr(ocr_config, 'use_streaming_mode', True)
+    
+    if not use_streaming or total_pages <= 10:
+        # Use original approach for small documents
+        return _pre_render_pages_original(
+            doc, ocr_config, logger, 
+            progress_callback, task_id, 
+            get_status_callback, provider_type
+        )
+    
+    # Streaming mode: process in batches
+    return _pre_render_pages_streaming(
+        doc, ocr_config, logger,
+        progress_callback, task_id,
+        get_status_callback, provider_type
+    )
+
+
+def _pre_render_pages_streaming(doc: fitz.Document, ocr_config: OCRConfig,
+                                logger, progress_callback: Optional[Callable],
+                                task_id: Optional[str],
+                                get_status_callback: Optional[Callable] = None,
+                                provider_type: str = 'local') -> List[bytes]:
+    """
+    Stream and process PDF pages in batches to reduce memory usage.
+    
+    Loads N pages → Process N pages → Cleanup → Repeat
+    This prevents loading all pages into memory at once for large PDFs.
+    
+    Args:
+        doc: PyMuPDF document
+        ocr_config: OCR configuration
+        logger: Logger instance
+        progress_callback: Progress callback function
+        task_id: Task ID for progress tracking
+        get_status_callback: Callback to check task status
+        provider_type: Provider type for adaptive compression
+        
+    Returns:
+        List of page images
     """
     total_pages = doc.page_count
     page_images: List[bytes] = []
     
-    # Simple in-memory cache for the current session
-    # In a production app, this could be a disk-based cache keyed by file hash
-    render_cache = {}
+    # Calculate optimal batch size based on memory
+    batch_size = get_optimal_batch_size(
+        total_pages, 
+        base_batch_size=10,
+        max_memory_mb=ocr_config.max_memory_mb
+    )
     
-    for page_idx in tqdm(range(total_pages), desc="Rendering pages"):
+    logger.info(f"Using streaming mode with batch size {batch_size} for {total_pages} pages")
+    
+    # Process pages in batches
+    for batch_start in range(0, total_pages, batch_size):
+        batch_end = min(batch_start + batch_size, total_pages)
+        current_batch_size = batch_end - batch_start
+        
+        # Check if task was stopped
         status = _check_task_status(task_id, get_status_callback)
         if status == 'stopped':
             break
         
-        # Check cache (though for a single run this is mostly for modularity)
-        cache_key = f"{task_id}_{page_idx}"
-        if cache_key in render_cache:
-            page_images.append(render_cache[cache_key])
-            continue
-
-        # Load and render page
-        page = doc.load_page(page_idx)
-        scale = ocr_config.image_scale
-        pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
-        img_bytes = pix.tobytes("png")
+        # Process batch
+        batch_images: List[bytes] = []
+        batch_progress_desc = f"Rendering batch {batch_start // batch_size + 1}: pages {batch_start + 1}-{batch_end}"
         
-        # Adaptive compression based on provider
-        try:
-            img_bytes = compress_image(
-                img_bytes,
-                max_size=ocr_config.image_max_size,
-                quality=ocr_config.image_quality,
-                provider_type=provider_type
+        for page_idx in tqdm(range(batch_start, batch_end), desc=batch_progress_desc):
+            try:
+                page = doc.load_page(page_idx)
+                scale = ocr_config.image_scale
+                pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
+                img_bytes = pix.tobytes("png")
+                
+                # Release PDF resources immediately
+                del page
+                del pix
+                
+                # Adaptive compression based on provider
+                try:
+                    img_bytes = compress_image(
+                        img_bytes,
+                        max_size=ocr_config.image_max_size,
+                        quality=ocr_config.image_quality,
+                        provider_type=provider_type
+                    )
+                except Exception as e:
+                    logger.warning(f"Compression failed for page {page_idx + 1}: {e}")
+                
+                batch_images.append(img_bytes)
+                
+            except Exception as e:
+                logger.error(f"Error rendering page {page_idx + 1}: {e}")
+                # Add placeholder for failed page to maintain page index alignment
+                batch_images.append(b"")
+        
+        # Add batch to results
+        page_images.extend(batch_images)
+        
+        # Progress update
+        if progress_callback:
+            progress_pct = int(((batch_end) / total_pages) * 50)
+            progress_callback(
+                task_id,
+                progress_pct,
+                total_pages,
+                f"Rendering batch {batch_start // batch_size + 1}: pages {batch_start + 1}-{batch_end}",
+                status="rendering",
+                current_page=batch_end,
+                page_states={str(page_idx + 1): "pending" for page_idx in range(batch_start, batch_end)}
             )
+        
+        # Aggressive garbage collection between batches to free memory
+        if ocr_config.enable_aggressive_gc:
+            gc.collect()
+        
+        # Clear batch to free memory immediately
+        batch_images = None
+    
+    # Final garbage collection after rendering all pages
+    if ocr_config.enable_aggressive_gc:
+        gc.collect()
+    
+    return page_images
+
+
+def _pre_render_pages_original(doc: fitz.Document, ocr_config: OCRConfig,
+                               logger, progress_callback: Optional[Callable],
+                               task_id: Optional[str],
+                               get_status_callback: Optional[Callable] = None,
+                               provider_type: str = 'local') -> List[bytes]:
+    """
+    Original pre-rendering implementation for small documents.
+    Kept for backwards compatibility with small PDFs (<=10 pages).
+    """
+    total_pages = doc.page_count
+    page_images: List[bytes] = []
+
+    for page_idx in tqdm(range(total_pages), desc="Rendering pages"):
+        status = _check_task_status(task_id, get_status_callback)
+        if status == 'stopped':
+            break
+
+        # Load and render page with explicit cleanup
+        try:
+            page = doc.load_page(page_idx)
+            scale = ocr_config.image_scale
+            pix = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
+            img_bytes = pix.tobytes("png")
+
+            # Explicitly release PDF resources immediately after getting image data
+            del page
+            del pix
+
+            # Adaptive compression based on provider
+            try:
+                img_bytes = compress_image(
+                    img_bytes,
+                    max_size=ocr_config.image_max_size,
+                    quality=ocr_config.image_quality,
+                    provider_type=provider_type
+                )
+            except Exception as e:
+                logger.warning(f"Compression failed for page {page_idx + 1}: {e}")
+
+            page_images.append(img_bytes)
+
         except Exception as e:
-            logger.warning(f"Compression failed for page {page_idx + 1}: {e}")
-        
-        page_images.append(img_bytes)
-        render_cache[cache_key] = img_bytes
-        
+            logger.error(f"Error rendering page {page_idx + 1}: {e}")
+            # Add placeholder for failed page to maintain page index alignment
+            page_images.append(b"")
+
+        # Aggressive garbage collection based on config
+        if ocr_config.enable_aggressive_gc and (page_idx + 1) % ocr_config.gc_interval == 0:
+            gc.collect()
+
         if progress_callback:
             progress_pct = int(((page_idx + 1) / total_pages) * 50)
             progress_callback(
@@ -258,7 +477,11 @@ def _pre_render_pages(doc: fitz.Document, ocr_config: OCRConfig,
                 current_page=page_idx + 1,
                 page_states={str(page_idx + 1): "pending"}
             )
-    
+
+    # Final garbage collection after rendering all pages
+    if ocr_config.enable_aggressive_gc:
+        gc.collect()
+
     return page_images
 
 
@@ -266,13 +489,19 @@ def _process_single_page(args: tuple) -> Tuple[int, str, bool, Optional[str]]:
     """
     Process a single page - used for parallel execution.
     """
-    page_idx, image_bytes, provider, progress_callback, task_id, get_status_callback = args
+    page_idx, image_bytes, provider, progress_callback, task_id, get_status_callback, session_id = args
     
     try:
         # Check if task was stopped
         status = _check_task_status(task_id, get_status_callback)
         if status == 'stopped':
             return (page_idx, "[Processing stopped by user]", False, "Task stopped")
+
+        # Check if session was cancelled
+        if session_id:
+            from app import is_session_cancelled
+            if is_session_cancelled(session_id):
+                return (page_idx, "[Processing cancelled by user]", False, "Session cancelled")
 
         # Check if task was paused
         status = _check_task_status(task_id, get_status_callback)
@@ -289,6 +518,12 @@ def _process_single_page(args: tuple) -> Tuple[int, str, bool, Optional[str]]:
                 )
             time.sleep(1)  # Wait before checking again
             status = _check_task_status(task_id, get_status_callback)
+            
+            # Also check session cancellation during pause
+            if session_id:
+                from app import is_session_cancelled
+                if is_session_cancelled(session_id):
+                    return (page_idx, "[Processing cancelled by user]", False, "Session cancelled")
 
         if progress_callback:
             progress_callback(
@@ -301,13 +536,17 @@ def _process_single_page(args: tuple) -> Tuple[int, str, bool, Optional[str]]:
                 page_states={str(page_idx + 1): "running"}
             )
 
-        # Process with OCR
-        text = provider.process_page(image_bytes, f"Page {page_idx + 1}:")
+        # Process with OCR (pass session_id for cancellation support)
+        text = provider.process_page(image_bytes, f"Page {page_idx + 1}:", session_id=session_id)
 
         return (page_idx, text, True, None)
         
     except Exception as e:
-        return (page_idx, f"[Error processing page {page_idx + 1}: {str(e)}]", False, str(e))
+        error_msg = str(e)
+        # Check if it's a cancellation error
+        if "cancelled" in error_msg.lower():
+            return (page_idx, "[Processing cancelled by user]", False, error_msg)
+        return (page_idx, f"[Error processing page {page_idx + 1}: {error_msg}]", False, error_msg)
 
 
 def run_ocr(
@@ -369,6 +608,23 @@ def run_ocr(
     # Validate PDF
     pdf_path = Path(pdf_path_str)
     validate_pdf(pdf_path)
+    
+    # Check cache for repeated documents
+    cache = get_cache()
+    pdf_hash = cache.get_document_hash(pdf_path)
+    cached_result = cache.get_cached_result(pdf_hash)
+    
+    if cached_result:
+        logger.info(f"Using cached OCR result for {pdf_path.name}")
+        out_dir = Path(ocr_config.output_directory)
+        try:
+            combined_file = out_dir / f"{pdf_path.stem}_combined.md"
+            combined_file.write_text(cached_result['text'], encoding="utf-8")
+            if progress_callback:
+                progress_callback(task_id, 100, 1, "Using cached result", status="completed")
+        except Exception as e:
+            logger.warning(f"Failed to write cached result: {e}")
+        return
     
     # Determine provider settings
     provider_name = selected_provider or config.selected_provider
@@ -520,19 +776,36 @@ def run_ocr(
                 is_parallel = should_use_parallel and total_pages > 1 and ocr_config.max_workers > 1
                 max_workers = min(ocr_config.max_workers, total_pages)
                 
+                # Memory-aware worker management
                 if is_parallel:
+                    # Check memory before starting parallel processing
+                    if should_reduce_workers(ocr_config.max_memory_mb):
+                        # Reduce workers by half if memory is getting high
+                        max_workers = max(1, ocr_config.max_workers // 2)
+                        current_memory = check_memory_usage()
+                        logger.warning(
+                            f"Reducing workers to {max_workers} due to high memory usage. "
+                            f"Current memory: {current_memory['rss_mb']:.2f}MB / {ocr_config.max_memory_mb}MB"
+                        )
+                    else:
+                        current_memory = check_memory_usage()
+                        logger.info(
+                            f"Starting parallel processing with {max_workers} workers. "
+                            f"Current memory: {current_memory['rss_mb']:.2f}MB"
+                        )
+                    
                     # PARALLEL PROCESSING MODE
                     logger.info(f"Processing {total_pages} pages with {max_workers} parallel workers")
-                    
-                    # Prepare arguments for parallel execution
+
+                    # Prepare arguments for parallel execution (include session_id for cancellation support)
                     page_args = [
-                        (page_idx, page_images[page_idx], provider, progress_callback, task_id, get_status_callback)
+                        (page_idx, page_images[page_idx], provider, progress_callback, task_id, get_status_callback, session_id)
                         for page_idx in range(total_pages)
                     ]
-                    
+
                     results: Dict[int, str] = {}
                     completed_count = 0
-                    
+
                     # Use ThreadPoolExecutor for parallel OCR processing
                     with ThreadPoolExecutor(max_workers=max_workers) as executor:
                         # Submit all pages for processing
@@ -540,6 +813,12 @@ def run_ocr(
                             executor.submit(_process_single_page, args): args[0]
                             for args in page_args
                         }
+
+                        # CRITICAL: Clear page_images from memory immediately after submitting
+                        # to reduce peak memory usage during parallel processing
+                        page_images = None
+                        if ocr_config.enable_aggressive_gc:
+                            gc.collect()
                         
                         # Process results as they complete
                         for future in as_completed(future_to_page):
@@ -550,6 +829,16 @@ def run_ocr(
                                 for f in future_to_page:
                                     f.cancel()
                                 break
+
+                            # Check if session was cancelled during parallel processing
+                            if session_id:
+                                from app import is_session_cancelled
+                                if is_session_cancelled(session_id):
+                                    # Cancel remaining futures
+                                    for f in future_to_page:
+                                        f.cancel()
+                                    logger.info("Session cancelled during parallel processing")
+                                    break
 
                             # Check if task was paused during parallel processing
                             status = _check_task_status(task_id, get_status_callback)
@@ -564,6 +853,18 @@ def run_ocr(
                                     )
                                 time.sleep(1)  # Wait before checking again
                                 status = _check_task_status(task_id, get_status_callback)
+                                
+                                # Also check session cancellation during pause
+                                if session_id:
+                                    from app import is_session_cancelled
+                                    if is_session_cancelled(session_id):
+                                        # Cancel remaining futures
+                                        for f in future_to_page:
+                                            f.cancel()
+                                        logger.info("Session cancelled during parallel processing")
+                                        break
+                                if status != 'paused':
+                                    break
 
                             page_idx, text, success, error_msg = future.result()
                             results[page_idx] = text
@@ -604,7 +905,7 @@ def run_ocr(
                 else:
                     # SEQUENTIAL PROCESSING MODE
                     logger.info("Using sequential processing")
-                    
+
                     combined = []
                     page_idx = 0
                     while page_idx < total_pages:
@@ -622,7 +923,23 @@ def run_ocr(
                                 )
                             _write_error_outputs(out_dir, total_pages, "Processing stopped by user", logger, original_filename)
                             return
-                        
+
+                        # Check if session was cancelled
+                        if session_id:
+                            from app import is_session_cancelled
+                            if is_session_cancelled(session_id):
+                                logger.info("Session cancelled by user")
+                                if progress_callback:
+                                    progress_callback(
+                                        task_id,
+                                        int((page_idx / total_pages) * 100),
+                                        total_pages,
+                                        "Processing cancelled by user.",
+                                        status='stopped'
+                                    )
+                                _write_error_outputs(out_dir, total_pages, "Processing cancelled by user", logger, original_filename)
+                                return
+
                         if status == 'paused':
                             # IMPROVED: Better pause handling with timeout
                             if progress_callback:
@@ -645,7 +962,7 @@ def run_ocr(
                                     logger.info("Auto-resuming after 30 second pause")
                                     break
                             continue
-                        
+
                         # Update page state to running
                         if progress_callback:
                             progress_callback(
@@ -658,10 +975,10 @@ def run_ocr(
                                 page_states={str(page_idx + 1): "running"}
                             )
 
-                        # Process page
+                        # Process page (pass session_id for cancellation support)
                         success = True
                         try:
-                            text = provider.process_page(page_images[page_idx], f"Page {page_idx + 1}:")
+                            text = provider.process_page(page_images[page_idx], f"Page {page_idx + 1}:", session_id=session_id)
                             if original_filename:
                                 original_stem = Path(original_filename).stem
                                 page_file = out_dir / f"{original_stem}_page_{page_idx + 1}.md"
@@ -679,23 +996,32 @@ def run_ocr(
                             else:
                                 page_file = out_dir / f"page_{page_idx + 1}.md"
                             page_file.write_text(text, encoding="utf-8")
-                        
+
                         combined.append(text)
-                        
+
+                        # Memory cleanup: Clear processed page image to free memory
+                        if ocr_config.enable_aggressive_gc:
+                            page_images[page_idx] = None  # Allow garbage collection
+
                         # Update page state to completed/error
                         if progress_callback:
                             current_progress = 50 + int(((page_idx + 1) / total_pages) * 50)
                             progress_callback(
-                                task_id, 
-                                current_progress, 
-                                total_pages, 
+                                task_id,
+                                current_progress,
+                                total_pages,
                                 f"Processed page {page_idx + 1} of {total_pages}",
                                 status="running",
                                 current_page=page_idx + 1,
                                 page_states={str(page_idx + 1): "completed" if success else "error"}
                             )
-                        
+
                         page_idx += 1
+
+                    # Final cleanup for sequential mode
+                    if ocr_config.enable_aggressive_gc:
+                        page_images = None
+                        gc.collect()
                 
                 # Write combined output
                 try:
@@ -713,6 +1039,11 @@ def run_ocr(
                     'total_pages': total_pages,
                     'output_directory': str(out_dir)
                 })
+                
+                # Cache the result
+                if pdf_hash:
+                    combined_text = "\n\n".join(combined)
+                    cache.cache_result(pdf_hash, combined_text)
                 
                 if progress_callback:
                     progress_callback(

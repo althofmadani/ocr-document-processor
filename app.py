@@ -28,6 +28,7 @@ from config import (
     get_config, AppConfig, init_directories,
     generate_secret_key, normalize_timeout
 )
+from metal_utils import setup_metal_environment
 from exceptions import (
     OCRException, FileUploadError, InvalidFileError, 
     FileTooLargeError, EmptyFileError,
@@ -44,9 +45,50 @@ _tasks_lock = threading.Lock()
 _tasks: Dict[str, Dict[str, Any]] = {}
 _tasks_file_lock = threading.Lock()
 
+# Thread-safe cancelled sessions storage for streaming cancellation
+_cancelled_sessions_lock = threading.Lock()
+_cancelled_sessions: set = set()
+
 # Completion callbacks storage
 _completion_callbacks: Dict[str, Callable] = {}
 _completion_callbacks_lock = threading.Lock()
+
+
+def is_session_cancelled(session_id: str) -> bool:
+    """Check if a session has been marked for cancellation.
+    
+    This function checks both the global cancelled sessions set and
+    the session's internal cancel_requested flag for thread-safe
+    cancellation detection during streaming operations.
+    
+    Args:
+        session_id: The session ID to check
+        
+    Returns:
+        True if the session is marked for cancellation, False otherwise
+    """
+    # Check global cancelled sessions set first (fast path)
+    with _cancelled_sessions_lock:
+        if session_id in _cancelled_sessions:
+            return True
+    
+    # Also check session's internal flag for comprehensive detection
+    from session_manager import get_session
+    session = get_session(session_id)
+    if session and session.cancel_requested:
+        return True
+    
+    return False
+
+
+def mark_session_cancelled(session_id: str) -> None:
+    """Mark a session as cancelled in the global tracking set.
+    
+    Args:
+        session_id: The session ID to mark as cancelled
+    """
+    with _cancelled_sessions_lock:
+        _cancelled_sessions.add(session_id)
 
 
 def create_app(config: Optional[AppConfig] = None) -> Flask:
@@ -55,6 +97,9 @@ def create_app(config: Optional[AppConfig] = None) -> Flask:
     
     Args:
         config: Optional AppConfig instance. If None, loads from file.
+
+    # Setup Metal GPU environment for Apple Silicon
+    setup_metal_environment()
         
     Returns:
         Configured Flask application instance
@@ -994,11 +1039,17 @@ def _register_routes(app: Flask) -> None:
                     task_id_for_session = task_id
                     break
 
+        # Mark the session as cancelled in the global tracking set
+        # This allows streaming operations to detect cancellation immediately
+        mark_session_cancelled(session_id)
+
         # Get the session to check its reference count
         session = get_session(session_id)
         if session and not session.can_delete():
             # Session has active references, mark as cancelled_pending
             session.set_status(SessionStatus.CANCELLED_PENDING.value)
+            # Also mark the session's internal cancellation flag
+            session.mark_cancelled()
             cancelled = True
         else:
             # Cancel the session normally
@@ -1162,6 +1213,15 @@ def _register_routes(app: Flask) -> None:
         filename = os.path.basename(real_file_path)
 
         return send_from_directory(directory, filename, as_attachment=True)
+
+    @app.route('/cleanup_zip_files', methods=['POST'])
+    def cleanup_zip_files() -> Any:
+        """Clean up ZIP files when success page is closed."""
+        try:
+            cleanup_all_zip_files()
+            return jsonify({'message': 'ZIP files cleaned up successfully'})
+        except Exception as e:
+            return jsonify({'error': str(e)}), 500
 
     @app.route('/cleanup_uploads', methods=['POST'])
     def cleanup_uploads() -> Any:

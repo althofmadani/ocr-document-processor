@@ -31,6 +31,7 @@ class Session:
         self.metadata = {}
         self.lock = threading.Lock()
         self._reference_count = 0  # Track active processing references
+        self._cancel_requested = False  # Track if cancellation was requested
 
     @property
     def is_expired(self) -> bool:
@@ -80,6 +81,18 @@ class Session:
         """Get the current reference count."""
         with self.lock:
             return self._reference_count
+
+    @property
+    def cancel_requested(self) -> bool:
+        """Check if cancellation was requested."""
+        with self.lock:
+            return self._cancel_requested
+
+    def mark_cancelled(self) -> None:
+        """Mark that cancellation was requested for this session."""
+        with self.lock:
+            self._cancel_requested = True
+            self.status = 'cancelled'
 
     def can_delete(self) -> bool:
         """Check if the session can be safely deleted (no active references)."""
@@ -162,7 +175,8 @@ class SessionManager:
                 if session.status in ['cancelled', 'cancelled_pending']:
                     return False
                 
-                session.set_status('cancelled')
+                # Mark session as cancelled
+                session.mark_cancelled()
                 
                 # Check if can delete immediately (no active references)
                 if session.can_delete():

@@ -27,7 +27,8 @@ VISION_KEYWORDS = [
     'gemini-pro-vision', 'gemini-1.5-pro', 'gemini-1.5-flash',
     'gemini-2.0-flash', 'gemini-2.0-flash-exp', 'gemini-2.0-flash-preview-image-generation',
     'gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-2.5-pro-exp', 'gemini-2.5-flash-exp', 'gemini-flash-latest',
-    'gemini-2.5-pro-preview-tts', 'gemini-pro',  # gemini-pro now supports vision
+    'gemini-2.5-pro-preview-tts', 'gemini-3-flash',  # Latest Gemini 3 Flash with vision
+    'gemini-pro',  # gemini-pro now supports vision
 
     # Mistral models - Vision capable models
     'mistral-large', 'mistral-large-2', 'mistral-large-2407', 'pixtral', 'pixtral-12b',
@@ -79,6 +80,7 @@ VISION_KEYWORDS = [
     'pixtral', 'internvl', 'mplug', 'cogvlm', 'deepseek-vl', 'gemma',
     'llama-3.2', 'qwen', 'llama-4', 'fuyu', 'kosmos',
     'chameleon', 'flamingo', 'blip', 'clip', 'siglip',
+    'olmocr',  # allenai/olmOCR-2-7B-1025 vision model for document OCR
 
     # Moonshot/Kimi models
     'kimi', 'kimi-vision', 'moonshot', 'moonshot-v1', 'moonshot-vision',
@@ -93,7 +95,7 @@ VISION_KEYWORDS = [
 DEFAULT_MODELS = {
     'lmstudio': 'qwen/qwen3-vl-72b',  # Updated to latest Qwen3-VL model
     'ollama': 'gemma3:27b-cloud',  # Updated to latest Gemma3 model based on application usage
-    'gemini': 'gemini-2.0-flash',  # Updated to latest Gemini model
+    'gemini': 'gemini-3-flash',  # Updated to latest Gemini 3 Flash with vision support
     'cerebras': 'llama4-34b-vision',  # Updated to latest Llama model
     'openai': 'gpt-4o-2024-08-06',  # Latest OpenAI vision model
     'anthropic': 'claude-3.5-sonnet-2024-10-22',  # Latest Anthropic model
@@ -155,6 +157,14 @@ OCR_SYSTEM_PROMPT = (
     "- For mathematical formulas, preserve the notation as closely as possible"
 )
 
+# Lightweight system prompt for local models (~50 tokens)
+OCR_SYSTEM_PROMPT_LIGHT = """Extract all text from image accurately.
+Preserve formatting, spacing, line breaks, and structure.
+Output extracted text only. No commentary or analysis."""
+
+# Alias for cloud providers
+OCR_SYSTEM_PROMPT_VERBOSE = OCR_SYSTEM_PROMPT
+
 
 OCR_USER_PROMPT_TEMPLATE = (
     "Perform precise optical character recognition on this document image. "
@@ -195,6 +205,7 @@ FALLBACK_MODELS = {
         'glm-4v:latest',
     ],
     'gemini': [
+        'gemini-3-flash',
         'gemini-2.0-flash',
         'gemini-2.5-pro',
         'gemini-2.5-flash',
@@ -345,6 +356,27 @@ def is_vision_model(model_id: str) -> bool:
         return False
 
     model_id_lower = model_id.lower().strip()
+
+    # Specific exclusions - these are not vision models despite containing keywords
+    exclusions = [
+        'qwen3 coder',
+        'qwen-coder',
+        'coder'
+    ]
+
+    # Check if the full model ID matches any exclusion
+    for exclusion in exclusions:
+        if exclusion in model_id_lower:
+            return False
+
+    # Special handling for kimi models - by default they are NOT vision models
+    if 'kimi' in model_id_lower:
+        # Only kimi-k2.5 is a vision model
+        if 'kimi-k2.5' in model_id_lower:
+            return True
+        # All other kimi models are not vision models
+        else:
+            return False
 
     # Check for known vision keywords
     for keyword in VISION_KEYWORDS:

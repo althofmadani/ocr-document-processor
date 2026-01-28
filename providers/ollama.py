@@ -19,6 +19,7 @@ from .constants import (
     is_vision_model as check_vision_model,
 )
 from model_utils import ModelInfo, encode_image_bytes
+from logging_config import get_logger
 
 
 # Default vision model for Ollama (cloud model for remote access)
@@ -159,9 +160,10 @@ class OllamaProvider(OCRProvider):
             f"Document Page {page_number}:"
         )
 
-    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None) -> str:
+    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None, session_id: Optional[str] = None) -> str:
         """
         Process a single page image and extract text with retry logic.
+        Supports cancellation during streaming operations.
         """
         if not self._initialized:
             if not self.initialize():
@@ -180,7 +182,8 @@ class OllamaProvider(OCRProvider):
         if prompt and prompt != f"Page {page_number}:":
             ocr_prompt += f"\n\nContext: {prompt}"
         
-        effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
+        # Use lightweight prompt for local models
+        effective_system_prompt = system_prompt or self.config.system_prompt or self.get_system_prompt('local')
         img64 = encode_image_bytes(image_data)
         temperature = getattr(self.config, 'temperature', 0.1)
         max_tokens = getattr(self.config, 'max_tokens', 8192)
@@ -198,28 +201,72 @@ class OllamaProvider(OCRProvider):
                         {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img64}"}},
                     ],
                 })
-                payload = {"model": self.model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+                payload = {"model": self.model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature, "stream": True}
                 url = f"{self.config.base_url}/chat/completions"
-                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout)
+                
+                # Streaming response for OpenAI-compatible endpoints
+                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout, stream=True)
                 if response.status_code != 200:
                     raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
-                return response.json()["choices"][0]["message"]["content"]
+                
+                # Collect streaming response with cancellation support
+                text = ""
+                for line in response.iter_lines():
+                    # Check for cancellation before processing each chunk
+                    if session_id and self.is_session_cancelled(session_id):
+                        # Close the response stream to abort
+                        try:
+                            response.close()
+                        except Exception:
+                            pass
+                        raise Exception("Processing cancelled by user")
+                    
+                    if line:
+                        import json as json_lib
+                        chunk = json_lib.loads(line)
+                        if 'choices' in chunk and len(chunk['choices']) > 0:
+                            delta = chunk['choices'][0].get('delta', {})
+                            if 'content' in delta and delta['content']:
+                                text += delta['content']
+                return text
             else:
                 headers = {"Content-Type": "application/json"}
                 messages = []
                 if effective_system_prompt:
                     messages.append({"role": "system", "content": effective_system_prompt})
                 messages.append({"role": "user", "content": ocr_prompt, "images": [img64]})
-                payload = {"model": self.model, "messages": messages, "stream": False, "options": {"temperature": temperature, "num_predict": max_tokens}}
+                payload = {"model": self.model, "messages": messages, "stream": True, "options": {"temperature": temperature, "num_predict": max_tokens}}
                 url = f"{self.config.base_url}/api/chat"
-                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout)
+                
+                # Streaming response for native Ollama endpoints
+                response = requests.post(url, headers=headers, json=payload, timeout=self.config.timeout, stream=True)
                 if response.status_code != 200:
                     raise Exception(f"Ollama API error: {response.status_code} - {response.text}")
-                return response.json()["message"]["content"]
+                
+                # Collect streaming response with cancellation support
+                text = ""
+                for line in response.iter_lines():
+                    # Check for cancellation before processing each chunk
+                    if session_id and self.is_session_cancelled(session_id):
+                        # Close the response stream to abort
+                        try:
+                            response.close()
+                        except Exception:
+                            pass
+                        raise Exception("Processing cancelled by user")
+                    
+                    if line:
+                        import json as json_lib
+                        chunk = json_lib.loads(line)
+                        if 'message' in chunk and 'content' in chunk['message']:
+                            text += chunk['message']['content']
+                return text
 
         try:
             return self._with_retry(_do_request)
         except Exception as e:
+            if "cancelled" in str(e).lower():
+                raise RuntimeError(f"OCR processing cancelled: {e}")
             raise RuntimeError(f"Ollama OCR processing failed after retries: {e}")
 
     def get_available_models(self, test_vision_capabilities: bool = True) -> List[ModelInfo]:

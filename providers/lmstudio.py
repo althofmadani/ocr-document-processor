@@ -22,6 +22,7 @@ from .constants import (
     is_vision_model as check_vision_model,
 )
 from model_utils import ModelInfo, encode_image
+from logging_config import get_logger
 
 
 # Default vision model for LM Studio
@@ -88,6 +89,16 @@ class LMStudioProvider(OCRProvider):
             True if client created successfully
         """
         try:
+            # Detect Apple Silicon for Metal GPU optimization
+            import platform
+            
+            processor = platform.processor()
+            is_apple_silicon = processor in ['arm', 'arm64'] or 'Apple' in platform.platform()
+            
+            logger = get_logger(__name__)
+            if is_apple_silicon:
+                logger.info("✓ Apple Silicon detected - Metal GPU will be used by LM Studio")
+            
             # Ensure timeout is an integer
             timeout_value = normalize_timeout(self.config.timeout)
 
@@ -124,9 +135,10 @@ class LMStudioProvider(OCRProvider):
             f"Document Page {page_number}:"
         )
     
-    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None) -> str:
+    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None, session_id: Optional[str] = None) -> str:
         """
         Process a single page image and extract text with retry logic.
+        Supports cancellation during streaming operations.
         """
         if not self._client:
             raise RuntimeError("Provider not initialized. Call initialize() first.")
@@ -140,7 +152,8 @@ class LMStudioProvider(OCRProvider):
                 pass
         
         ocr_prompt = prompt or self._get_ocr_prompt(page_number)
-        effective_system_prompt = system_prompt or self.config.system_prompt or self.OCR_SYSTEM_PROMPT
+        # Use lightweight prompt for local models
+        effective_system_prompt = system_prompt or self.config.system_prompt or self.get_system_prompt('local')
 
         messages = []
         if effective_system_prompt:
@@ -157,14 +170,32 @@ class LMStudioProvider(OCRProvider):
         def _do_completion():
             return self._client.chat.completions.create(
                 model=self.model,
-                messages=messages
+                messages=messages,
+                stream=True
             )
 
         try:
             response = self._with_retry(_do_completion)
-            text = response.choices[0].message.content or ""
+            
+            # Collect streaming response with cancellation support
+            text = ""
+            for chunk in response:
+                # Check for cancellation before processing each chunk
+                if session_id and self.is_session_cancelled(session_id):
+                    # Close the response stream to abort
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+                    raise Exception("Processing cancelled by user")
+                
+                if chunk.choices[0].delta.content:
+                    text += chunk.choices[0].delta.content
+            
             return text
         except Exception as e:
+            if "cancelled" in str(e).lower():
+                raise RuntimeError(f"OCR processing cancelled: {e}")
             raise RuntimeError(f"LM Studio OCR processing failed after retries: {e}")
 
     def get_available_models(self, test_vision_capabilities: bool = True) -> List[ModelInfo]:

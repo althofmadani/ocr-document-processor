@@ -17,6 +17,9 @@ from config import ProviderConfig as BaseProviderConfig
 # Import ModelInfo and encode_image from model_utils
 from model_utils import ModelInfo, encode_image
 
+# Import get_logger for logging
+from logging_config import get_logger
+
 # Import shared constants to eliminate redundancy
 # Direct import from constants module to avoid circular dependency with __init__.py
 from providers.constants import (
@@ -118,6 +121,23 @@ class OCRProvider(ABC):
         """
         return DEFAULT_API_KEYS.get(provider_name, "")
     
+    def get_system_prompt(self, provider_type: str = 'local') -> str:
+        """
+        Get appropriate system prompt based on provider.
+        
+        Args:
+            provider_type: 'local' for local models, 'cloud' for cloud APIs
+            
+        Returns:
+            System prompt string optimized for provider
+        """
+        from providers.constants import OCR_SYSTEM_PROMPT_LIGHT, OCR_SYSTEM_PROMPT_VERBOSE
+        
+        if provider_type == 'local':
+            return OCR_SYSTEM_PROMPT_LIGHT
+        else:
+            return OCR_SYSTEM_PROMPT_VERBOSE
+    
     def _with_retry(self, func, *args, **kwargs):
         """
         Execute a function with exponential backoff retry for transient errors.
@@ -173,7 +193,7 @@ class OCRProvider(ABC):
         pass
     
     @abstractmethod
-    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None) -> str:
+    def process_page(self, image_data: bytes, prompt: Optional[str] = None, system_prompt: Optional[str] = None, session_id: Optional[str] = None) -> str:
         """
         Process a single page image and extract text.
         
@@ -181,6 +201,7 @@ class OCRProvider(ABC):
             image_data: Raw image bytes (PNG, JPEG, etc.)
             prompt: Optional custom prompt for OCR
             system_prompt: Optional system prompt override
+            session_id: Optional session ID for cancellation support
             
         Returns:
             Extracted text content
@@ -302,6 +323,35 @@ class OCRProvider(ABC):
             return vision_models[0]
         
         return fallback or (self.config.model if self.config else "")
+
+    def is_session_cancelled(self, session_id: Optional[str]) -> bool:
+        """
+        Check if a session has been marked for cancellation.
+        
+        This method allows streaming operations to check if cancellation
+        was requested and abort early without waiting for the full response.
+        
+        Args:
+            session_id: The session ID to check (None if no session)
+            
+        Returns:
+            True if the session is cancelled, False otherwise
+        """
+        if not session_id:
+            return False
+        
+        try:
+            # Import here to avoid circular imports
+            from app import is_session_cancelled
+            return is_session_cancelled(session_id)
+        except ImportError:
+            # Fallback: try direct import
+            try:
+                from session_manager import get_session
+                session = get_session(session_id)
+                return session.cancel_requested if session else False
+            except Exception:
+                return False
 
     def warmup(self) -> bool:
         """
